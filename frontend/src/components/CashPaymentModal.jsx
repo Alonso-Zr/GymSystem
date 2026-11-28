@@ -362,6 +362,28 @@ export default function CashPaymentModal({
               </div>
             )}
 
+            {/* Sugerencia de renovación si tuvo un plan previo */}
+            {selectedClient && !activeMembershipOfClient && (() => {
+              const lastMembership = memberships.find(
+                (m) => m.user_id === selectedClient.id && m.status !== 'ACTIVE'
+              );
+              if (!lastMembership) return null;
+              return (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: '8px',
+                    backgroundColor: '#eff6ff',
+                    border: '1px solid #bfdbfe',
+                    color: '#1e40af',
+                    fontSize: '0.82rem',
+                  }}
+                >
+                  <strong>Renovación:</strong> Su último plan fue <em>{lastMembership.plan_name}</em> (finalizó el {formatDate(lastMembership.end_date)}).
+                </div>
+              );
+            })()}
+
             {/* Selector de Plan */}
             <div className="billing-field-group">
               <label>Plan a Adquirir</label>
