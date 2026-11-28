@@ -453,21 +453,35 @@ export default function AccesoManual() {
                 <label htmlFor="docInput" className="dni-input-label">
                   Documento de Identidad
                 </label>
+                <div style={{ display: 'flex', gap: '6px', marginBottom: '8px', flexWrap: 'wrap' }}>
+                  {[
+                    { value: 'dni', label: 'DNI' },
+                    { value: 'carnet_extranjeria', label: 'C.E.' },
+                    { value: 'pasaporte', label: 'Pasaporte' },
+                  ].map((docOpt) => (
+                    <button
+                      key={docOpt.value}
+                      type="button"
+                      onClick={() => {
+                        setTipoDocumento(docOpt.value);
+                        setDocInput('');
+                      }}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: '8px',
+                        fontSize: '0.82rem',
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        border: tipoDocumento === docOpt.value ? '1px solid #2563eb' : '1px solid #cbd5e1',
+                        backgroundColor: tipoDocumento === docOpt.value ? '#2563eb' : '#ffffff',
+                        color: tipoDocumento === docOpt.value ? '#ffffff' : '#475569',
+                      }}
+                    >
+                      {docOpt.label}
+                    </button>
+                  ))}
+                </div>
                 <div className="dni-input-row inline-fields">
-                  <select
-                    id="tipoDocumento"
-                    className="dni-input-field doc-type-select"
-                    value={tipoDocumento}
-                    onChange={(e) => {
-                      setTipoDocumento(e.target.value);
-                      setDocInput('');
-                    }}
-                  >
-                    <option value="dni">DNI</option>
-                    <option value="carnet_extranjeria">C.E.</option>
-                    <option value="pasaporte">Pasaporte</option>
-                  </select>
-
                   <input
                     id="docInput"
                     type="text"

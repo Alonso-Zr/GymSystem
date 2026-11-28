@@ -198,10 +198,22 @@ export default function Clases() {
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setForm((prev) => ({
-      ...prev,
-      [name]: name === 'cupo_maximo' || name === 'dia_semana' ? Number(value) : value,
-    }));
+    setForm((prev) => {
+      const next = {
+        ...prev,
+        [name]: name === 'cupo_maximo' || name === 'dia_semana' ? Number(value) : value,
+      };
+      if (name === 'hora_inicio' && /^\d{2}:\d{2}$/.test(value)) {
+        const [hh, mm] = value.split(':').map(Number);
+        const endHour = Math.min(23, hh + 1);
+        const autoEnd = `${String(endHour).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+        const cappedEnd = autoEnd > gymSettings.closingTime ? gymSettings.closingTime : autoEnd;
+        if (!editingClass || prev.hora_fin <= value) {
+          next.hora_fin = cappedEnd;
+        }
+      }
+      return next;
+    });
   };
 
   const handleOpenCreate = () => {
@@ -1001,38 +1013,52 @@ export default function Clases() {
 
                 <div className="classes-form-field">
                   <label htmlFor="sala">Sala</label>
-                  <select
-                    id="sala"
-                    name="sala"
-                    value={form.sala}
-                    onChange={handleChange}
-                    required
-                  >
-                    {availableRooms.map((sala) => (
-                      <option key={sala} value={sala}>
-                        {sala}
-                      </option>
-                    ))}
-                  </select>
+                  {availableRooms.length <= 6 ? (
+                    <div className="classes-pill-group">
+                      {availableRooms.map((sala) => (
+                        <button
+                          key={sala}
+                          type="button"
+                          className={`classes-pill-btn ${form.sala === sala ? 'active' : ''}`}
+                          onClick={() => setForm((prev) => ({ ...prev, sala }))}
+                        >
+                          {sala}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <select
+                      id="sala"
+                      name="sala"
+                      value={form.sala}
+                      onChange={handleChange}
+                      required
+                    >
+                      {availableRooms.map((sala) => (
+                        <option key={sala} value={sala}>
+                          {sala}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
               </div>
 
               <div className="classes-form-grid">
                 <div className="classes-form-field">
-                  <label htmlFor="dia_semana">Día de la semana</label>
-                  <select
-                    id="dia_semana"
-                    name="dia_semana"
-                    value={form.dia_semana}
-                    onChange={handleChange}
-                    required
-                  >
+                  <label>Día de la semana</label>
+                  <div className="classes-pill-group">
                     {DIAS_SEMANA.map((d) => (
-                      <option key={d.value} value={d.value}>
-                        Todos los {d.label}
-                      </option>
+                      <button
+                        key={d.value}
+                        type="button"
+                        className={`classes-pill-btn ${Number(form.dia_semana) === d.value ? 'active' : ''}`}
+                        onClick={() => setForm((prev) => ({ ...prev, dia_semana: d.value }))}
+                      >
+                        {d.short}
+                      </button>
                     ))}
-                  </select>
+                  </div>
                 </div>
 
                 <div className="classes-form-field">
@@ -1085,16 +1111,23 @@ export default function Clases() {
 
               {editingClass && (
                 <div className="classes-form-field">
-                  <label htmlFor="estado">Estado del horario</label>
-                  <select
-                    id="estado"
-                    name="estado"
-                    value={form.estado || 'activa'}
-                    onChange={handleChange}
-                  >
-                    <option value="activa">Activa</option>
-                    <option value="inactiva">Pausada / Inactiva</option>
-                  </select>
+                  <label>Estado del horario</label>
+                  <div className="classes-pill-group">
+                    <button
+                      type="button"
+                      className={`classes-pill-btn ${(form.estado || 'activa') === 'activa' ? 'active' : ''}`}
+                      onClick={() => setForm((prev) => ({ ...prev, estado: 'activa' }))}
+                    >
+                      Activa
+                    </button>
+                    <button
+                      type="button"
+                      className={`classes-pill-btn ${form.estado === 'inactiva' ? 'active' : ''}`}
+                      onClick={() => setForm((prev) => ({ ...prev, estado: 'inactiva' }))}
+                    >
+                      Pausada
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -1434,16 +1467,24 @@ export default function Clases() {
                   required
                 />
               </div>
-              <div className="classes-form-field" style={{ flex: '0 0 170px', marginBottom: 0 }}>
-                <label htmlFor="new_discipline_cat">Categoría</label>
-                <select
-                  id="new_discipline_cat"
-                  value={newDiscipline.categoria}
-                  onChange={(e) => setNewDiscipline((prev) => ({ ...prev, categoria: e.target.value }))}
-                >
-                  <option value="basica">Clase Fitness</option>
-                  <option value="especializada">Clase Especializada</option>
-                </select>
+              <div className="classes-form-field" style={{ flex: '1 1 220px', marginBottom: 0 }}>
+                <label>Categoría</label>
+                <div className="classes-pill-group">
+                  <button
+                    type="button"
+                    className={`classes-pill-btn ${newDiscipline.categoria === 'basica' ? 'active' : ''}`}
+                    onClick={() => setNewDiscipline((prev) => ({ ...prev, categoria: 'basica' }))}
+                  >
+                    Clase Fitness
+                  </button>
+                  <button
+                    type="button"
+                    className={`classes-pill-btn ${newDiscipline.categoria === 'especializada' ? 'active' : ''}`}
+                    onClick={() => setNewDiscipline((prev) => ({ ...prev, categoria: 'especializada' }))}
+                  >
+                    Clase Especializada
+                  </button>
+                </div>
               </div>
               <button
                 type="submit"

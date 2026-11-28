@@ -261,27 +261,38 @@ export default function PlanModal({
 
           {/* Nivel de acceso a clases grupales */}
           <div className="form-group" style={{ marginBottom: '0.85rem' }}>
-            <label htmlFor="nivel_clases">Acceso a Clases Grupales</label>
-            <select
-              id="nivel_clases"
-              name="nivel_clases"
-              value={formData.nivel_clases}
-              onChange={handleChange}
-              disabled={loading}
-              style={{
-                width: '100%',
-                padding: '0.625rem 0.75rem',
-                borderRadius: '8px',
-                border: '1px solid #cbd5e1',
-                fontSize: '0.9rem',
-                backgroundColor: '#ffffff',
-                color: '#0f172a',
-              }}
-            >
-              <option value="ninguna">Sin clases (Solo zona de máquinas y pesas)</option>
-              <option value="basicas">Solo Clases Fitness (Zumba, Baile, Aeróbicos, etc.)</option>
-              <option value="todas">Todas las clases (Clases Fitness + Clases Especializadas)</option>
-            </select>
+            <label>Acceso a Clases Grupales</label>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', marginTop: '4px' }}>
+              {[
+                { value: 'ninguna', title: 'Sin clases', desc: 'Solo máquinas' },
+                { value: 'basicas', title: 'Clases Fitness', desc: 'Zumba, baile, etc.' },
+                { value: 'todas', title: 'Todas las clases', desc: 'Fitness + Especializadas' },
+              ].map((opt) => {
+                const isSelected = formData.nivel_clases === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    disabled={loading}
+                    onClick={() => setFormData((prev) => ({ ...prev, nivel_clases: opt.value }))}
+                    style={{
+                      textAlign: 'left',
+                      padding: '8px 10px',
+                      borderRadius: '8px',
+                      border: isSelected ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                      backgroundColor: isSelected ? '#eff6ff' : '#ffffff',
+                      color: isSelected ? '#1d4ed8' : '#334155',
+                      cursor: loading ? 'not-allowed' : 'pointer',
+                    }}
+                  >
+                    <div style={{ fontSize: '0.82rem', fontWeight: 700 }}>{opt.title}</div>
+                    <div style={{ fontSize: '0.72rem', color: isSelected ? '#3b82f6' : '#64748b', marginTop: '2px' }}>
+                      {opt.desc}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Estado activo */}
