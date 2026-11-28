@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import {
+  closeDayAttendances,
   confirmAttendance,
   confirmExit,
   getMyHistory,
@@ -45,12 +46,20 @@ router.post(
   confirmAttendance
 );
 
-// Recepcionista: confirmar y registrar formalmente la salida (requiere ingreso previo hoy sin salida)
+// Recepcionista y Gerente: confirmar y registrar formalmente la salida (facial, QR o documento)
 router.post(
   '/confirm-exit',
   requireAuth,
-  requireRole(ROLES.RECEPTIONIST),
+  requireRole(ROLES.RECEPTIONIST, ROLES.MANAGER),
   confirmExit
+);
+
+// Gerente: cerrar jornada y marcar salida automática a todas las asistencias abiertas
+router.post(
+  '/close-day',
+  requireAuth,
+  requireRole(ROLES.MANAGER),
+  closeDayAttendances
 );
 
 // Personal de recepción / Administración: validar acceso (por QR, DNI o Rostro)

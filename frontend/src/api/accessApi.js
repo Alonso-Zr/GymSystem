@@ -12,8 +12,13 @@ export const accessApi = {
   confirmAttendance: (userId, membershipId) =>
     apiClient.post('/access/confirm-attendance', { userId, membershipId }),
 
-  confirmExit: (userId) =>
-    apiClient.post('/access/confirm-exit', { userId }),
+  confirmExit: (payload) =>
+    apiClient.post(
+      '/access/confirm-exit',
+      typeof payload === 'string' ? { userId: payload } : payload
+    ),
+
+  closeDay: () => apiClient.post('/access/close-day'),
 
   // Actualizado para apuntar a la ruta correcta bajo /users
   registerFace: (userId, embedding) =>

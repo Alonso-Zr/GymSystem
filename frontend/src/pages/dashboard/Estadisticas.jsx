@@ -14,6 +14,8 @@ import {
   XAxis,
   YAxis
 } from 'recharts';
+import { toast } from 'sonner';
+import { accessApi } from '../../api/accessApi';
 import { dashboardApi } from '../../api/dashboardApi';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import { useAuth } from '../../context/AuthContext';
@@ -26,6 +28,7 @@ export default function Estadisticas() {
   const { user } = useAuth();
   const isManager = user?.role === 'MANAGER';
   const [loading, setLoading] = useState(true);
+  const [closingDay, setClosingDay] = useState(false);
   const [error, setError] = useState(null);
   const [data, setData] = useState(null);
 
@@ -43,6 +46,19 @@ export default function Estadisticas() {
       setError(err.message);
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleCloseDay = async () => {
+    setClosingDay(true);
+    try {
+      const res = await accessApi.closeDay();
+      toast.success(res?.message || 'Jornada cerrada correctamente.');
+      await loadDashboard();
+    } catch (err) {
+      toast.error(err.message || 'No se pudo cerrar la jornada.');
+    } finally {
+      setClosingDay(false);
     }
   };
 
@@ -134,13 +150,25 @@ export default function Estadisticas() {
                 </div>
 
                 {isManager && (
-                  <Link
-                    to={PATHS.SETTINGS}
-                    className="btn-secondary"
-                    style={{ textDecoration: 'none', fontSize: '13px', padding: '7px 14px' }}
-                  >
-                    Configurar límite
-                  </Link>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={closingDay || currentOccupancy === 0}
+                      onClick={handleCloseDay}
+                      style={{ fontSize: '13px', padding: '7px 14px' }}
+                      title={currentOccupancy === 0 ? 'No hay asistencias abiertas hoy' : 'Cerrar todas las asistencias abiertas'}
+                    >
+                      {closingDay ? 'Cerrando...' : 'Cerrar jornada'}
+                    </button>
+                    <Link
+                      to={PATHS.SETTINGS}
+                      className="btn-secondary"
+                      style={{ textDecoration: 'none', fontSize: '13px', padding: '7px 14px' }}
+                    >
+                      Configurar límite
+                    </Link>
+                  </div>
                 )}
               </div>
             </div>

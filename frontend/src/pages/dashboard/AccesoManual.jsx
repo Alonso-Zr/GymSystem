@@ -36,6 +36,7 @@ const playAudioFeedback = (type = 'success') => {
 };
 
 export default function AccesoManual() {
+  const [operationMode, setOperationMode] = useState('entry'); // 'entry' | 'exit'
   const [activeTab, setActiveTab] = useState('camera'); // 'camera' | 'document'
   const [tipoDocumento, setTipoDocumento] = useState('dni');
   const [docInput, setDocInput] = useState('');
@@ -118,19 +119,30 @@ export default function AccesoManual() {
     const cleanDoc = docInput.trim();
     if (!isInputValid()) return;
 
+    const isExitMode = operationMode === 'exit';
     setValidating(true);
     try {
-      const res = await accessApi.validateAccess({
-        tipo_documento: tipoDocumento,
-        numero_documento: cleanDoc,
-      });
-      handleValidationResult(res);
+      const res = isExitMode
+        ? await accessApi.confirmExit({
+            tipo_documento: tipoDocumento,
+            numero_documento: cleanDoc,
+          })
+        : await accessApi.validateAccess({
+            tipo_documento: tipoDocumento,
+            numero_documento: cleanDoc,
+          });
+      handleValidationResult({ ...res, isExit: isExitMode });
       setDocInput('');
     } catch (err) {
       handleValidationResult({
         success: false,
         status: 'DENIED',
-        error: err.message || 'Error al validar acceso por documento',
+        isExit: isExitMode,
+        error:
+          err.message ||
+          (isExitMode
+            ? 'Error al registrar salida por documento'
+            : 'Error al validar acceso por documento'),
         entryMethod: 'acceso_manual',
         docAttempt: cleanDoc,
       });
@@ -143,15 +155,19 @@ export default function AccesoManual() {
   const handleQrDetected = useCallback(async (token) => {
     if (isScanningBlockedRef.current) return;
     isScanningBlockedRef.current = true;
+    const isExitMode = operationMode === 'exit';
     setValidating(true);
 
     try {
-      const res = await accessApi.validateAccess({ qrToken: token });
-      handleValidationResult(res);
+      const res = isExitMode
+        ? await accessApi.confirmExit({ qrToken: token })
+        : await accessApi.validateAccess({ qrToken: token });
+      handleValidationResult({ ...res, isExit: isExitMode });
     } catch (err) {
       handleValidationResult({
         success: false,
         status: 'DENIED',
+        isExit: isExitMode,
         error: err.message || 'Código QR no válido o expirado',
         entryMethod: 'qr',
       });
@@ -162,7 +178,7 @@ export default function AccesoManual() {
         isScanningBlockedRef.current = false;
       }, 3500);
     }
-  }, [handleValidationResult]);
+  }, [handleValidationResult, operationMode]);
 
   // Iniciar cámara con cola de transición segura
   const startCamera = useCallback(() => {
@@ -309,6 +325,57 @@ export default function AccesoManual() {
 
         {/* Terminal Principal */}
         <div className="terminal-main-card">
+          {/* Selector de Operación: Entrada vs Salida */}
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'center',
+              gap: '8px',
+              padding: '12px 16px',
+              borderBottom: '1px solid #e2e8f0',
+              backgroundColor: '#f8fafc',
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setOperationMode('entry');
+                setResult(null);
+              }}
+              style={{
+                padding: '7px 16px',
+                borderRadius: '8px',
+                fontSize: '0.85rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+                border: operationMode === 'entry' ? '1px solid #2563eb' : '1px solid #cbd5e1',
+                backgroundColor: operationMode === 'entry' ? '#2563eb' : '#ffffff',
+                color: operationMode === 'entry' ? '#ffffff' : '#475569',
+              }}
+            >
+              Registrar Entrada
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setOperationMode('exit');
+                setResult(null);
+              }}
+              style={{
+                padding: '7px 16px',
+                borderRadius: '8px',
+                fontSize: '0.85rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+                border: operationMode === 'exit' ? '1px solid #0f766e' : '1px solid #cbd5e1',
+                backgroundColor: operationMode === 'exit' ? '#0f766e' : '#ffffff',
+                color: operationMode === 'exit' ? '#ffffff' : '#475569',
+              }}
+            >
+              Registrar Salida
+            </button>
+          </div>
+
           {/* Pestañas de Modo */}
           <div className="terminal-tabs-header">
             <button
@@ -462,18 +529,26 @@ export default function AccesoManual() {
                   </div>
                   <div className="result-header-text">
                     <h2 className="result-main-title">
-                      {result.success
-                        ? result.isReentry
-                          ? 'REINGRESO PERMITIDO'
-                          : 'ACCESO CONCEDIDO'
-                        : 'ACCESO DENEGADO'}
+                      {result.isExit
+                        ? result.success
+                          ? 'SALIDA REGISTRADA'
+                          : 'SALIDA DENEGADA'
+                        : result.success
+                          ? result.isReentry
+                            ? 'REINGRESO PERMITIDO'
+                            : 'ACCESO CONCEDIDO'
+                          : 'ACCESO DENEGADO'}
                     </h2>
                     <p className="result-sub-title">
-                      {result.success
-                        ? result.isReentry
-                          ? 'Visita adicional registrada en el día de hoy'
-                          : 'Primera visita del día registrada con éxito'
-                        : result.error || 'No cumple las condiciones de acceso'}
+                      {result.isExit
+                        ? result.success
+                          ? 'Salida registrada con éxito'
+                          : result.error || 'No se pudo registrar la salida'
+                        : result.success
+                          ? result.isReentry
+                            ? 'Visita adicional registrada en el día de hoy'
+                            : 'Primera visita del día registrada con éxito'
+                          : result.error || 'No cumple las condiciones de acceso'}
                     </p>
                   </div>
                 </div>
@@ -508,13 +583,19 @@ export default function AccesoManual() {
                       </div>
                     )}
                     <div className="result-detail-item">
-                      <span className="result-detail-key">Hora de Ingreso</span>
-                      <span className="result-detail-val">{formatTime(result.attendance?.createdAt)}</span>
+                      <span className="result-detail-key">
+                        {result.isExit ? 'Hora de Salida' : 'Hora de Ingreso'}
+                      </span>
+                      <span className="result-detail-val">
+                        {formatTime(result.isExit ? result.attendance?.exitedAt : result.attendance?.createdAt)}
+                      </span>
                     </div>
                     <div className="result-detail-item">
                       <span className="result-detail-key">Método</span>
                       <span className="result-detail-val">
-                        {getMethodDisplayName(result.attendance?.entryMethod || result.entryMethod)}
+                        {getMethodDisplayName(
+                          result.attendance?.exitMethod || result.attendance?.entryMethod || result.entryMethod
+                        )}
                       </span>
                     </div>
                   </div>
