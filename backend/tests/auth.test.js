@@ -24,6 +24,7 @@ describe('Auth Endpoints (/api/auth)', () => {
         numero_documento: uniqueDni,
         phone: '987654321',
         date_of_birth: '1995-06-15',
+        acceptTerms: true,
       });
 
       expect(res.status).toBe(201);
@@ -123,6 +124,7 @@ describe('Auth Endpoints (/api/auth)', () => {
         tipo_documento: 'dni',
         numero_documento: dni1,
         date_of_birth: '1990-01-01',
+        acceptTerms: true,
       });
       expect(first.status).toBe(201);
       if (first.body.user?.id) {
@@ -137,9 +139,26 @@ describe('Auth Endpoints (/api/auth)', () => {
         tipo_documento: 'dni',
         numero_documento: dni2,
         date_of_birth: '1990-01-01',
+        acceptTerms: true,
       });
       expect(second.status).toBe(409);
       expect(second.body.error).toMatch(/correo electrónico/i);
+    });
+
+    it('Rechaza el registro si no se aceptan términos y condiciones (400)', async () => {
+      const res = await api.post('/api/auth/register').send({
+        email: `noterms_${Date.now()}@starkfit.com`,
+        password: 'Password123!',
+        first_name: 'Sin',
+        last_name: 'Terminos',
+        tipo_documento: 'dni',
+        numero_documento: String(Math.floor(10000000 + Math.random() * 90000000)),
+        date_of_birth: '1995-06-15',
+        acceptTerms: false,
+      });
+
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(res.body)).toMatch(/términos/i);
     });
 
     it('Rechaza el registro con documento duplicado (409)', async () => {
@@ -155,6 +174,7 @@ describe('Auth Endpoints (/api/auth)', () => {
         tipo_documento: 'dni',
         numero_documento: sharedDni,
         date_of_birth: '1990-01-01',
+        acceptTerms: true,
       });
       expect(first.status).toBe(201);
       if (first.body.user?.id) {
@@ -169,6 +189,7 @@ describe('Auth Endpoints (/api/auth)', () => {
         tipo_documento: 'dni',
         numero_documento: sharedDni,
         date_of_birth: '1990-01-01',
+        acceptTerms: true,
       });
       expect(second.status).toBe(409);
       expect(second.body.error).toMatch(/documento/i);

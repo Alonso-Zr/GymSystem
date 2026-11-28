@@ -28,6 +28,7 @@ function Register() {
     confirmPassword: "",
   });
 
+  const [acceptTerms, setAcceptTerms] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const maxBirthDate = getEighteenYearsAgoDate();
@@ -150,6 +151,11 @@ function Register() {
       return;
     }
 
+    if (!acceptTerms) {
+      setError("Debes aceptar los Términos y Condiciones y la Política de Privacidad para crear tu cuenta.");
+      return;
+    }
+
     setLoading(true);
     try {
       await authApi.register({
@@ -161,6 +167,7 @@ function Register() {
         date_of_birth: dob,
         email,
         password: formData.password,
+        acceptTerms: true,
       });
       navigate("/login");
     } catch (err) {
@@ -314,6 +321,31 @@ function Register() {
               required
               autoComplete="new-password"
             />
+          </div>
+
+          {/* Aceptación de Términos y Política de Privacidad */}
+          <div className="register-terms-group">
+            <label className="register-terms-label">
+              <input
+                type="checkbox"
+                checked={acceptTerms}
+                onChange={(e) => {
+                  setAcceptTerms(e.target.checked);
+                  if (error) setError("");
+                }}
+              />
+              <span>
+                He leído y acepto los{" "}
+                <Link to="/terminos-y-condiciones" target="_blank" rel="noopener noreferrer">
+                  Términos y Condiciones
+                </Link>{" "}
+                y la{" "}
+                <Link to="/politica-de-privacidad" target="_blank" rel="noopener noreferrer">
+                  Política de Privacidad
+                </Link>
+                . *
+              </span>
+            </label>
           </div>
 
           {/* Botón */}
