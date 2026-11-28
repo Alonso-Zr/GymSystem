@@ -347,7 +347,7 @@ export default function Membresias() {
     const daysRemaining = activeMembership ? calculateDaysRemaining(activeMembership.end_date) : 0;
 
     return (
-      <DashboardLayout title="Mi Membresía">
+      <DashboardLayout title="Información de la Membresía">
         {/* Barra superior de pestañas del cliente */}
         <div className="client-tabs-nav">
           <button

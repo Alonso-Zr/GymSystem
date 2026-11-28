@@ -115,7 +115,7 @@ export default function DashboardLayout({ title, children }) {
       ),
     },
     {
-      name: user?.role === 'CLIENT' ? 'Mi Membresía' : 'Historial de Membresías',
+      name: user?.role === 'CLIENT' ? 'Información de la Membresía' : 'Historial de Membresías',
       path: PATHS.MEMBERSHIPS,
       roles: ['MANAGER', 'CLIENT'],
       icon: (
