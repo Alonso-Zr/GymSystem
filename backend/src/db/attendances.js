@@ -110,6 +110,7 @@ export const closeExpiredAttendances = async () => {
         (a.created_at AT TIME ZONE 'America/Lima')::date < ${TODAY_LIMA}
         OR (
           (a.created_at AT TIME ZONE 'America/Lima')::date = ${TODAY_LIMA}
+          AND (a.created_at AT TIME ZONE 'America/Lima')::time < cfg.close_time
           AND (now() AT TIME ZONE 'America/Lima')::time >= cfg.close_time
         )
       )
