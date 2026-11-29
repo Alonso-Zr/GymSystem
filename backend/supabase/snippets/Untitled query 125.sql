@@ -1,11 +1,5 @@
-SELECT
-  id,
-  user_id,
-  created_at,
-  (created_at AT TIME ZONE 'America/Lima') AS created_lima,
-  exited_at,
-  entry_method
-FROM attendances
-WHERE exited_at IS NULL
-  AND (created_at AT TIME ZONE 'America/Lima')::date = (now() AT TIME ZONE 'America/Lima')::date
-ORDER BY created_at DESC;
+ALTER TABLE plans
+  ADD COLUMN IF NOT EXISTS nivel_clases text;
+
+ALTER TABLE gym_settings
+  ADD COLUMN IF NOT EXISTS closing_time time DEFAULT '22:00:00';
