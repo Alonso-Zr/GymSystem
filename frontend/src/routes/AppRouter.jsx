@@ -24,6 +24,7 @@ const Entrenadores = lazy(() => import('../pages/dashboard/Entrenadores'));
 const AccesoManual = lazy(() => import('../pages/dashboard/AccesoManual'));
 const Configuracion = lazy(() => import('../pages/dashboard/Configuracion'));
 const MisAsistencias = lazy(() => import('../pages/dashboard/MisAsistencias'));
+const Reclamos = lazy(() => import('../pages/dashboard/Reclamos'));
 
 // Módulos especializados de hardware (Cámaras, IA Facial, Escáner QR)
 const Acceso = lazy(() => import('../pages/dashboard/Acceso'));
@@ -96,6 +97,7 @@ export default function AppRouter() {
           <Route path={PATHS.TRAINERS} element={<Entrenadores />} />
           <Route path={PATHS.PLANS_ADMIN} element={<PlanesAdmin />} />
           <Route path={PATHS.SETTINGS} element={<Configuracion />} />
+          <Route path={PATHS.COMPLAINTS_ADMIN} element={<Reclamos />} />
         </Route>
 
         {/* Modulos exclusivos de la Recepcionista */}

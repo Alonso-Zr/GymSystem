@@ -55,6 +55,8 @@ export const buildSchema = async ({ closePool = true, cleanAuth = true } = {}) =
 
     // Drop tables and types in reverse dependency order
     await client.query(`
+      DROP TABLE IF EXISTS complaints CASCADE;
+      DROP SEQUENCE IF EXISTS complaints_code_seq CASCADE;
       DROP TABLE IF EXISTS class_enrollments CASCADE;
       DROP TABLE IF EXISTS classes CASCADE;
       DROP TABLE IF EXISTS class_catalog CASCADE;
@@ -260,6 +262,31 @@ export const buildSchema = async ({ closePool = true, cleanAuth = true } = {}) =
 
       CREATE INDEX idx_class_enrollments_client ON class_enrollments(client_id, class_id, fecha_sesion);
       CREATE INDEX idx_class_enrollments_session ON class_enrollments(class_id, fecha_sesion);
+
+      CREATE SEQUENCE complaints_code_seq START 1;
+
+      CREATE TABLE complaints (
+        id VARCHAR(30) PRIMARY KEY,
+        code VARCHAR(20) UNIQUE NOT NULL,
+        name VARCHAR(150) NOT NULL,
+        dni VARCHAR(20) NOT NULL,
+        email VARCHAR(150) NOT NULL,
+        phone VARCHAR(20),
+        address TEXT,
+        type VARCHAR(20) NOT NULL CHECK (type IN ('RECLAMO', 'QUEJA')),
+        amount NUMERIC(10, 2),
+        description TEXT,
+        detail TEXT NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'PENDIENTE' CHECK (status IN ('PENDIENTE', 'RESPONDIDO')),
+        manager_response TEXT,
+        responded_by VARCHAR(30) REFERENCES users(id) ON DELETE SET NULL,
+        responded_at TIMESTAMP WITH TIME ZONE,
+        due_date TIMESTAMP WITH TIME ZONE NOT NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE INDEX idx_complaints_status ON complaints(status);
+      CREATE INDEX idx_complaints_created_at ON complaints(created_at DESC);
 
       -- Si la base de datos es de Supabase (existe el esquema auth.users), vincular con foreign key y borrado en cascada
       DO $$

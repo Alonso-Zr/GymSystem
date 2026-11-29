@@ -23,4 +23,5 @@ export const PATHS = {
   TRAINER_SCANNER: '/escaner-qr',
   SETTINGS: '/configuracion',
   ATTENDANCES: '/mis-asistencias',
+  COMPLAINTS_ADMIN: '/reclamos',
 };

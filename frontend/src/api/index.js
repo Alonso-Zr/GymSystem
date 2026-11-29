@@ -6,3 +6,4 @@ export { membershipsApi } from './membershipsApi';
 export { accessApi } from './accessApi';
 export { paymentsApi } from './paymentsApi';
 export { invoicesApi } from './invoicesApi';
+export { complaintsApi } from './complaintsApi';
