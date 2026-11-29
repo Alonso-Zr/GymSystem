@@ -120,9 +120,9 @@ export const cancel = async (req, res) => {
   const membership = await findMembershipById(req.params.id);
   if (!membership) return res.status(404).json({ error: 'Membresía no encontrada' });
 
-  // Clients can only cancel their own; staff can cancel any
-  if (req.user.role === ROLES.CLIENT && membership.user_id !== req.user.id) {
-    return res.status(403).json({ error: 'No tienes permisos para realizar esta acción' });
+  // El gerente no puede cancelar/eliminar membresías; solo el cliente dueño (o recepción)
+  if (req.user.role === ROLES.MANAGER || (req.user.role === ROLES.CLIENT && membership.user_id !== req.user.id)) {
+    return res.status(403).json({ error: 'No tienes permisos para cancelar esta membresía' });
   }
 
   if (!(await markCancelled(membership.id))) {

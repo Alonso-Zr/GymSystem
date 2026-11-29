@@ -117,13 +117,24 @@ describe('Memberships Endpoints (/api/memberships)', () => {
       expect(res.status).toBe(404);
     });
 
-    it('Permite cancelar la membresía activa del cliente (200)', async () => {
+    it('Rechaza con 403 si el MANAGER intenta cancelar una membresía', async () => {
       const membershipId = createdMembershipIds[0];
       if (!membershipId) return;
 
       const res = await api
         .patch(`/api/memberships/${membershipId}/cancel`)
         .set(managerHeaders);
+
+      expect(res.status).toBe(403);
+    });
+
+    it('Permite al cliente cancelar su propia membresía activa (200)', async () => {
+      const membershipId = createdMembershipIds[0];
+      if (!membershipId) return;
+
+      const res = await api
+        .patch(`/api/memberships/${membershipId}/cancel`)
+        .set(clientHeaders);
 
       expect(res.status).toBe(200);
       expect(res.body.membership.status).toBe('CANCELLED');
