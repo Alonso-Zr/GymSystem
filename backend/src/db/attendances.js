@@ -81,11 +81,30 @@ export const listAttendancesByUser = async (userId, { limit = 50, offset = 0 } =
   const { rows } = await pool.query(
     `${BASE_QUERY}
      WHERE a.user_id = $1
-     ORDER BY a.created_at DESC
+     ORDER BY a.created_at DESC, a.id DESC
      LIMIT $2 OFFSET $3`,
     [userId, limit, offset]
   );
   return rows;
+};
+
+export const getAttendanceHistorySummary = async (userId) => {
+  const { rows: [summary] } = await pool.query(
+    `WITH lima_month AS (
+       SELECT date_trunc('month', now() AT TIME ZONE 'America/Lima') AS starts_at
+     )
+     SELECT COUNT(*)::int AS "totalVisits",
+            COUNT(*) FILTER (
+              WHERE a.created_at >= (lima_month.starts_at AT TIME ZONE 'America/Lima')
+                AND a.created_at < ((lima_month.starts_at + INTERVAL '1 month') AT TIME ZONE 'America/Lima')
+            )::int AS "visitsThisMonth",
+            MAX(a.created_at) AS "lastVisitAt"
+     FROM attendances a
+     CROSS JOIN lima_month
+     WHERE a.user_id = $1`,
+    [userId]
+  );
+  return summary;
 };
 
 // Cierra automáticamente asistencias abiertas de días pasados o de hoy si ya pasó la hora de cierre

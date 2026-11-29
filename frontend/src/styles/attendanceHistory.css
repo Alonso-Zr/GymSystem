@@ -104,6 +104,23 @@
   color: #0f172a;
 }
 
+.attendance-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 0.875rem 1rem;
+  border-top: 1px solid #e2e8f0;
+  color: #475569;
+  font-size: 0.875rem;
+}
+
+.attendance-refresh-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 /* Table */
 .attendance-table-wrap {
   width: 100%;

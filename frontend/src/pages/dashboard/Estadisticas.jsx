@@ -22,6 +22,8 @@ import { useAuth } from '../../context/AuthContext';
 import { PATHS } from '../../routes/paths';
 import '../../styles/estadisticas.css';
 
+const formatAmount = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format;
+
 const COLORS = ['#2563eb', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444', '#06b6d4'];
 
 export default function Estadisticas() {
@@ -96,7 +98,7 @@ export default function Estadisticas() {
     <DashboardLayout title="Dashboard Gerencial">
       <div className="estadisticas-container">
 
-        {loading && !data ? (
+        {loading ? (
           <div style={{ textAlign: 'center', padding: '40px', color: '#6b7280' }}>Cargando estadísticas gerenciales...</div>
         ) : error ? (
           <div style={{ color: '#dc2626', padding: '20px', background: '#fee2e2', borderRadius: '8px' }}>Error: {error}</div>
@@ -106,14 +108,14 @@ export default function Estadisticas() {
             <div className="estadisticas-kpi-grid">
               <div className="estadisticas-card">
                 <p className="estadisticas-card-title">Ingresos del Mes Presente</p>
-                <h2 className="estadisticas-card-value-green">S/ {Number(data?.kpis?.currentMonthRevenue || 0).toFixed(2)}</h2>
+                <h2 className="estadisticas-card-value-green">S/ {formatAmount(Number(data?.kpis?.currentMonthRevenue ?? 0))}</h2>
               </div>
               <div className="estadisticas-card">
                 <p className="estadisticas-card-title">Membresías Activas</p>
                 <h2 className="estadisticas-card-value-blue">{data?.kpis?.activeMemberships}</h2>
               </div>
               <div className="estadisticas-card">
-                <p className="estadisticas-card-title">Accesos al Gimnasio (Hoy)</p>
+                <p className="estadisticas-card-title">Accesos de Hoy</p>
                 <h2 className="estadisticas-card-value-purple">{data?.kpis?.todayAccesses}</h2>
               </div>
             </div>
@@ -196,7 +198,7 @@ export default function Estadisticas() {
                       <CartesianGrid strokeDasharray="3 3" vertical={false} />
                       <XAxis dataKey="name" stroke="#6b7280" fontSize={12} />
                       <YAxis stroke="#6b7280" fontSize={12} />
-                      <Tooltip formatter={(value) => [`S/ ${value.toFixed(2)}`, 'Ingresos']} />
+                      <Tooltip formatter={(value) => [`S/ ${formatAmount(value)}`, 'Ingresos']} />
                       <Area type="monotone" dataKey="ingresos" stroke="#10b981" strokeWidth={3} fillOpacity={1} fill="url(#colorIngresos)" />
                     </AreaChart>
                   </ResponsiveContainer>
@@ -243,7 +245,7 @@ export default function Estadisticas() {
                           <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                         ))}
                       </Pie>
-                      <Tooltip formatter={(value) => [`S/ ${value.toFixed(2)}`, 'Total']} />
+                      <Tooltip formatter={(value) => [`S/ ${formatAmount(value)}`, 'Total']} />
                     </PieChart>
                   </ResponsiveContainer>
                 </div>
@@ -255,7 +257,7 @@ export default function Estadisticas() {
 
               {/* Promedio de accesos por día */}
               <div className="estadisticas-card" style={{ height: '380px', display: 'flex', flexDirection: 'column', gridColumn: '1 / -1' }}>
-                <h3 className="estadisticas-section-title" style={{ margin: '0 0 15px 0' }}>Promedio de Accesos por Día de la Semana (Global)</h3>
+                <h3 className="estadisticas-section-title" style={{ margin: '0 0 15px 0' }}>Promedio de Accesos por Día de la Semana (Últimos 28 Días)</h3>
                 <div style={{ flex: 1, width: '100%' }}>
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={avgDays}>
@@ -290,7 +292,7 @@ export default function Estadisticas() {
                         <td style={{ fontWeight: 500 }}>{item.first_name} {item.last_name}</td>
                         <td style={{ color: '#6b7280' }}>{item.email}</td>
                         <td style={{ color: '#4b5563' }}>{item.plan_name}</td>
-                        <td style={{ color: '#dc2626', fontWeight: 'bold' }}>{new Date(item.end_date).toLocaleDateString('es-ES')}</td>
+                        <td style={{ color: '#dc2626', fontWeight: 'bold' }}>{item.end_date.split('-').reverse().join('/')}</td>
                       </tr>
                     ))}
                   </tbody>

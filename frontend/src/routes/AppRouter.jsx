@@ -82,7 +82,6 @@ export default function AppRouter() {
         {/* Modulos del panel administrativo (Gerente y Recepcionista) */}
         <Route element={<ProtectedRoute allowedRoles={['MANAGER', 'RECEPTIONIST']} />}>
           <Route path={PATHS.CLIENTS} element={<Clientes />} />
-          <Route path={PATHS.STATS} element={<Estadisticas />} />
         </Route>
 
         {/* Modulos exclusivos del Entrenador */}
@@ -94,6 +93,7 @@ export default function AppRouter() {
         <Route element={<ProtectedRoute allowedRoles={['MANAGER']} />}>
           <Route path={PATHS.USERS} element={<Users />} />
           <Route path={PATHS.TRAINERS} element={<Entrenadores />} />
+          <Route path={PATHS.STATS} element={<Estadisticas />} />
           <Route path={PATHS.PLANS_ADMIN} element={<PlanesAdmin />} />
           <Route path={PATHS.SETTINGS} element={<Configuracion />} />
           <Route path={PATHS.COMPLAINTS_ADMIN} element={<Reclamos />} />

@@ -1,4 +1,4 @@
-import { Html5Qrcode } from 'html5-qrcode';
+import { Html5Qrcode, Html5QrcodeScannerState } from 'html5-qrcode';
 import { Calendar, CheckCircle2, Clock, MapPin, XCircle } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usersApi } from '../../api/usersApi';
@@ -29,6 +29,7 @@ export default function EscanerQr() {
   const [result, setResult] = useState(null);
 
   const scannerRef = useRef(null);
+  const cameraGenerationRef = useRef(0);
   const transitionRef = useRef(Promise.resolve());
   const isScanningBlockedRef = useRef(false);
   const isUnmountedRef = useRef(false);
@@ -36,7 +37,7 @@ export default function EscanerQr() {
   const stopCamera = useCallback(() => {
     transitionRef.current = transitionRef.current.then(async () => {
       const scanner = scannerRef.current;
-      if (scanner && scanner.isScanning) {
+      if (scanner?.getState() === Html5QrcodeScannerState.SCANNING) {
         try {
           await scanner.stop();
         } catch (err) {
@@ -86,8 +87,9 @@ export default function EscanerQr() {
   );
 
   const startCamera = useCallback(() => {
+    const generation = cameraGenerationRef.current;
     transitionRef.current = transitionRef.current.then(async () => {
-      if (isUnmountedRef.current) return;
+      if (isUnmountedRef.current || generation !== cameraGenerationRef.current) return;
 
       const viewportEl = document.getElementById(SCANNER_VIEWPORT_ID);
       if (!viewportEl) return;
@@ -100,7 +102,7 @@ export default function EscanerQr() {
         }
 
         const scanner = scannerRef.current;
-        if (!scanner.isScanning) {
+        if (scanner.getState() === Html5QrcodeScannerState.NOT_STARTED) {
           await scanner.start(
             { facingMode: 'environment' },
             {
@@ -141,11 +143,12 @@ export default function EscanerQr() {
 
     return () => {
       isUnmountedRef.current = true;
+      cameraGenerationRef.current += 1;
       transitionRef.current = transitionRef.current.then(async () => {
         const scanner = scannerRef.current;
         if (scanner) {
           try {
-            if (scanner.isScanning) {
+            if (scanner.getState() === Html5QrcodeScannerState.SCANNING) {
               await scanner.stop();
             }
             scanner.clear();

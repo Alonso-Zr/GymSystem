@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import '../styles/clientQrModal.css';
 
@@ -12,9 +13,9 @@ export default function ClientTrainerQrModal({ isOpen, onClose, user }) {
     }
   };
 
-  return (
-    <div className="modal-overlay" onClick={handleOverlayClick}>
-      <div className="qr-modal-container" role="dialog" aria-modal="true">
+  return createPortal(
+    <div className="trainer-qr-overlay" onClick={handleOverlayClick}>
+      <div className="qr-modal-container" role="dialog" aria-modal="true" aria-labelledby="trainer-qr-title">
         <div className="qr-modal-header">
           <div className="qr-modal-title-wrap">
             <svg
@@ -29,7 +30,7 @@ export default function ClientTrainerQrModal({ isOpen, onClose, user }) {
               <rect x="14" y="14" width="7" height="7"></rect>
               <rect x="3" y="14" width="7" height="7"></rect>
             </svg>
-            <h2 className="qr-modal-title">Mi QR para Entrenador</h2>
+            <h2 id="trainer-qr-title" className="qr-modal-title">Mi QR para Entrenador</h2>
           </div>
           <button
             type="button"
@@ -64,11 +65,12 @@ export default function ClientTrainerQrModal({ isOpen, onClose, user }) {
               <line x1="12" y1="8" x2="12.01" y2="8"></line>
             </svg>
             <p className="qr-instructions-text">
-              Muestra este código a tu entrenador para que valide tu identidad y membresía vigente.
+              Muestra este código a tu entrenador para que consulte tus reservas de hoy.
             </p>
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
