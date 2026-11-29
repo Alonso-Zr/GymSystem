@@ -22,6 +22,8 @@ import { useAuth } from '../../context/AuthContext';
 import { PATHS } from '../../routes/paths';
 import '../../styles/estadisticas.css';
 
+const formatAmount = new Intl.NumberFormat('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format;
+
 const COLORS = ['#2563eb', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444', '#06b6d4'];
 
 export default function Estadisticas() {
@@ -96,7 +98,7 @@ export default function Estadisticas() {
     <DashboardLayout title="Dashboard Gerencial">
       <div className="estadisticas-container">
 
-        {loading && !data ? (
+        {loading ? (
           <div style={{ textAlign: 'center', padding: '40px', color: '#6b7280' }}>Cargando estadísticas gerenciales...</div>
         ) : error ? (
           <div style={{ color: '#dc2626', padding: '20px', background: '#fee2e2', borderRadius: '8px' }}>Error: {error}</div>
@@ -106,14 +108,14 @@ export default function Estadisticas() {
             <div className="estadisticas-kpi-grid">
               <div className="estadisticas-card">
                 <p className="estadisticas-card-title">Ingresos del Mes Presente</p>
-                <h2 className="estadisticas-card-value-green">S/ {Number(data?.kpis?.currentMonthRevenue || 0).toFixed(2)}</h2>
+                <h2 className="estadisticas-card-value-green">S/ {formatAmount(Number(data?.kpis?.currentMonthRevenue ?? 0))}</h2>
               </div>
               <div className="estadisticas-card">
                 <p className="estadisticas-card-title">Membresías Activas</p>
                 <h2 className="estadisticas-card-value-blue">{data?.kpis?.activeMemberships}</h2>
               </div>
               <div className="estadisticas-card">
-                <p className="estadisticas-card-title">Accesos al Gimnasio (Hoy)</p>
+                <p className="estadisticas-card-title">Accesos de Hoy</p>
                 <h2 className="estadisticas-card-value-purple">{data?.kpis?.todayAccesses}</h2>
               </div>
             </div>
@@ -196,7 +198,7 @@ export default function Estadisticas() {
                       <CartesianGrid strokeDasharray="3 3" vertical={false} />
                       <XAxis dataKey="name" stroke="#6b7280" fontSize={12} />
                       <YAxis stroke="#6b7280" fontSize={12} />
-                      <Tooltip formatter={(value) => [`S/ ${value.toFixed(2)}`, 'Ingresos']} />
+                      <Tooltip formatter={(value) => [`S/ ${formatAmount(value)}`, 'Ingresos']} />
                       <Area type="monotone" dataKey="ingresos" stroke="#10b981" strokeWidth={3} fillOpacity={1} fill="url(#colorIngresos)" />
                     </AreaChart>
                   </ResponsiveContainer>
@@ -243,7 +245,7 @@ export default function Estadisticas() {
                           <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                         ))}
                       </Pie>
-                      <Tooltip formatter={(value) => [`S/ ${value.toFixed(2)}`, 'Total']} />
+                      <Tooltip formatter={(value) => [`S/ ${formatAmount(value)}`, 'Total']} />
                     </PieChart>
                   </ResponsiveContainer>
                 </div>
