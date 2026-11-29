@@ -255,7 +255,7 @@ export default function Estadisticas() {
 
               {/* Promedio de accesos por día */}
               <div className="estadisticas-card" style={{ height: '380px', display: 'flex', flexDirection: 'column', gridColumn: '1 / -1' }}>
-                <h3 className="estadisticas-section-title" style={{ margin: '0 0 15px 0' }}>Promedio de Accesos por Día de la Semana (Global)</h3>
+                <h3 className="estadisticas-section-title" style={{ margin: '0 0 15px 0' }}>Promedio de Accesos por Día de la Semana (Últimos 28 Días)</h3>
                 <div style={{ flex: 1, width: '100%' }}>
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={avgDays}>
@@ -290,7 +290,7 @@ export default function Estadisticas() {
                         <td style={{ fontWeight: 500 }}>{item.first_name} {item.last_name}</td>
                         <td style={{ color: '#6b7280' }}>{item.email}</td>
                         <td style={{ color: '#4b5563' }}>{item.plan_name}</td>
-                        <td style={{ color: '#dc2626', fontWeight: 'bold' }}>{new Date(item.end_date).toLocaleDateString('es-ES')}</td>
+                        <td style={{ color: '#dc2626', fontWeight: 'bold' }}>{item.end_date.split('-').reverse().join('/')}</td>
                       </tr>
                     ))}
                   </tbody>

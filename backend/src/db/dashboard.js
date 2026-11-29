@@ -122,15 +122,19 @@ export async function getDashboardDataModel() {
   `;
   const revenueByPlanRes = await pool.query(revenueByPlanQuery);
 
-  // 7. Gráfico: Promedio de accesos por día de la semana (Días en Español)
+  // El calendario incluye las fechas sin entradas para que aporten cero al promedio.
   const avgAccessByDayOfWeekQuery = `
-    WITH daily_counts AS (
-      SELECT
-        (created_at AT TIME ZONE 'America/Lima')::date AS access_date,
-        EXTRACT(ISODOW FROM (created_at AT TIME ZONE 'America/Lima'))::int AS day_index,
-        COUNT(*)::int AS daily_total
+    WITH calendar AS (
+      SELECT ${TODAY_LIMA} - days_ago AS access_date
+      FROM generate_series(0, 27) AS days_ago
+    ),
+    daily_counts AS (
+      SELECT (created_at AT TIME ZONE 'America/Lima')::date AS access_date,
+             COUNT(*) AS daily_total
       FROM attendances
-      GROUP BY access_date, day_index
+      WHERE created_at >= ((${TODAY_LIMA} - 27)::timestamp AT TIME ZONE 'America/Lima')
+        AND created_at < ((${TODAY_LIMA} + 1)::timestamp AT TIME ZONE 'America/Lima')
+      GROUP BY access_date
     )
     SELECT
       CASE day_index
@@ -143,8 +147,12 @@ export async function getDashboardDataModel() {
         WHEN 7 THEN 'Domingo'
       END AS day_name,
       day_index,
-      ROUND(AVG(daily_total), 1) AS avg_accesses
-    FROM daily_counts
+      ROUND(AVG(COALESCE(d.daily_total, 0)), 1) AS avg_accesses
+    FROM (
+      SELECT access_date, EXTRACT(ISODOW FROM access_date)::int AS day_index
+      FROM calendar
+    ) c
+    LEFT JOIN daily_counts d USING (access_date)
     GROUP BY day_index
     ORDER BY day_index ASC;
   `;
@@ -152,7 +160,7 @@ export async function getDashboardDataModel() {
 
   // 8. Tabla: Próximos vencimientos
   const expirationsQuery = `
-    SELECT m.id, m.end_date, u.first_name, u.last_name, u.email, p.name AS plan_name
+    SELECT m.id, m.end_date::text AS end_date, u.first_name, u.last_name, u.email, p.name AS plan_name
     FROM memberships m
     JOIN users u ON m.user_id = u.id
     JOIN plans p ON m.plan_id = p.id
