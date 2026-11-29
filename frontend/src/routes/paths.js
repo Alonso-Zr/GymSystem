@@ -13,7 +13,6 @@ export const PATHS = {
   CLASSES: '/clases',
   PLANS_ADMIN: '/planes',
   STATS: '/estadisticas',
-  MANUAL_ACCESS: '/acceso-manual',
   FACIAL_MANAGEMENT: '/control-facial',
   FACIAL_ACCESS: '/acceso',
   FACIAL_EXIT: '/salida',

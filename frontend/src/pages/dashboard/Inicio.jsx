@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { Calendar, Clock, MapPin, QrCode, Users } from 'lucide-react';
 import { classesApi } from '../../api/classesApi';
 import { membershipsApi } from '../../api/membershipsApi';
-import ClientQrModal from '../../components/ClientQrModal';
 import Loader from '../../components/common/Loader';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import { useAuth } from '../../context/AuthContext';
@@ -20,7 +19,6 @@ export default function Inicio() {
   const [activeMembership, setActiveMembership] = useState(null);
   const [trainerClasses, setTrainerClasses] = useState([]);
   const [loading, setLoading] = useState(isClient || isTrainer);
-  const [showQrModal, setShowQrModal] = useState(false);
 
   useEffect(() => {
     if (isClient) {
@@ -105,31 +103,9 @@ export default function Inicio() {
                     </div>
                     <button
                       type="button"
-                      className="btn-primary"
-                      onClick={() => setShowQrModal(true)}
-                      style={{
-                        marginTop: '16px',
-                        width: '100%',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '8px',
-                        fontWeight: 600,
-                      }}
-                    >
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="18" height="18">
-                        <rect x="3" y="3" width="7" height="7"></rect>
-                        <rect x="14" y="3" width="7" height="7"></rect>
-                        <rect x="14" y="14" width="7" height="7"></rect>
-                        <rect x="3" y="14" width="7" height="7"></rect>
-                      </svg>
-                      <span>Mi Código QR de Acceso</span>
-                    </button>
-                    <button
-                      type="button"
                       className="btn-secondary"
                       onClick={() => navigate(PATHS.MEMBERSHIPS)}
-                      style={{ marginTop: '8px', width: '100%' }}
+                      style={{ marginTop: '16px', width: '100%' }}
                     >
                       Gestionar mi membresía
                     </button>
@@ -199,8 +175,6 @@ export default function Inicio() {
             </div>
           </div>
         )}
-
-        <ClientQrModal isOpen={showQrModal} onClose={() => setShowQrModal(false)} />
       </DashboardLayout>
     );
   }

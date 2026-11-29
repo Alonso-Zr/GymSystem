@@ -2,6 +2,7 @@ import Human from '@vladmandic/human';
 import { Check, XCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { accessApi } from '../../api/accessApi';
+import DocumentAccessForm from '../../components/DocumentAccessForm';
 import Loader from '../../components/common/Loader';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import '../../styles/acceso.css';
@@ -109,6 +110,7 @@ function evaluateFaceForAccess(face, videoWidth, videoHeight) {
 
 export default function AccessScanner() {
   const videoRef = useRef(null);
+  const [inputMethod, setInputMethod] = useState('facial'); // 'facial' | 'document'
   const [scanStatus, setScanStatus] = useState('Cargando cámara e IA...');
   const [identifiedClient, setIdentifiedClient] = useState(null);
   const [membershipInfo, setMembershipInfo] = useState(null);
@@ -360,14 +362,59 @@ export default function AccessScanner() {
     }, 3500);
   };
 
+  const handleDocumentSuccess = (res) => {
+    setErrorReason(null);
+    setIdentifiedClient(res.client);
+    setMembershipInfo(res.membership);
+    setAttendanceResult({
+      message: res.message || (res.isReentry ? 'Reingreso registrado' : 'Asistencia registrada'),
+      isReentry: Boolean(res.isReentry),
+      horaIngreso: new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }),
+      metodo: 'Documento',
+    });
+  };
+
   return (
-    <DashboardLayout title="Control de Acceso Biométrico">
+    <DashboardLayout title="Control de Acceso">
       <div className="access-terminal-container">
         <div className="terminal-main-card" style={{ padding: '2rem' }}>
-          {!isReady && !errorReason && (
+          <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className={inputMethod === 'facial' ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => {
+                setInputMethod('facial');
+                resetScannerState();
+              }}
+            >
+              Reconocimiento Facial
+            </button>
+            <button
+              type="button"
+              className={inputMethod === 'document' ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => {
+                setInputMethod('document');
+                isScanningRef.current = false;
+                setErrorReason(null);
+                setAttendanceResult(null);
+              }}
+            >
+              Documento (DNI / CE / Pasaporte)
+            </button>
+          </div>
+
+          {inputMethod === 'facial' && !isReady && !errorReason && (
             <div style={{ height: '360px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <Loader text="Iniciando cámara y optimizando modelos de IA..." />
             </div>
+          )}
+
+          {inputMethod === 'document' && !attendanceResult && (
+            <DocumentAccessForm
+              mode="entry"
+              onSuccess={handleDocumentSuccess}
+              onError={triggerAccessDenied}
+            />
           )}
 
           <div
@@ -377,7 +424,7 @@ export default function AccessScanner() {
               height: '400px',
               margin: '0 auto',
               maxWidth: '640px',
-              display: (!isReady || attendanceResult) ? 'none' : 'block',
+              display: (inputMethod !== 'facial' || !isReady || attendanceResult) ? 'none' : 'block',
             }}
           >
             <video

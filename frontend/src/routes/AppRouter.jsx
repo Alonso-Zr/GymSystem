@@ -21,7 +21,6 @@ const Clientes = lazy(() => import('../pages/dashboard/Clientes'));
 const Estadisticas = lazy(() => import('../pages/dashboard/Estadisticas'));
 const PlanesAdmin = lazy(() => import('../pages/dashboard/PlanesAdmin'));
 const Entrenadores = lazy(() => import('../pages/dashboard/Entrenadores'));
-const AccesoManual = lazy(() => import('../pages/dashboard/AccesoManual'));
 const Configuracion = lazy(() => import('../pages/dashboard/Configuracion'));
 const MisAsistencias = lazy(() => import('../pages/dashboard/MisAsistencias'));
 const Reclamos = lazy(() => import('../pages/dashboard/Reclamos'));
@@ -102,7 +101,6 @@ export default function AppRouter() {
 
         {/* Modulos exclusivos de la Recepcionista */}
         <Route element={<ProtectedRoute allowedRoles={['RECEPTIONIST']} />}>
-          <Route path={PATHS.MANUAL_ACCESS} element={<AccesoManual />} />
           <Route path={PATHS.FACIAL_MANAGEMENT} element={<ControlFacial />} />
           <Route path={PATHS.FACIAL_ACCESS} element={<Acceso />} />
           <Route path={PATHS.FACIAL_EXIT} element={<SalidaFacial />} />

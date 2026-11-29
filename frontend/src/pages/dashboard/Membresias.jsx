@@ -8,7 +8,6 @@ import { paymentsApi } from '../../api/paymentsApi';
 import { invoicesApi } from '../../api/invoicesApi';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import Loader from '../../components/common/Loader';
-import ClientQrModal from '../../components/ClientQrModal';
 import PaymentSuccessModal from '../../components/PaymentSuccessModal';
 import { useAuth } from '../../context/AuthContext';
 import '../../styles/memberships.css';
@@ -36,7 +35,6 @@ export default function Membresias() {
   const [cancellingId, setCancellingId] = useState(null);
   const [cancelTarget, setCancelTarget] = useState(null);
   const [enrollingPlanId, setEnrollingPlanId] = useState(null);
-  const [showQrModal, setShowQrModal] = useState(false);
 
   const pollingIntervalRef = useRef(null);
 
@@ -395,20 +393,6 @@ export default function Membresias() {
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
                     <h2 className="active-plan-title" style={{ margin: 0 }}>{activeMembership.plan_name}</h2>
-                    <button
-                      type="button"
-                      className="btn-primary"
-                      onClick={() => setShowQrModal(true)}
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '0.5rem 1rem', fontSize: '0.875rem' }}
-                    >
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16">
-                        <rect x="3" y="3" width="7" height="7"></rect>
-                        <rect x="14" y="3" width="7" height="7"></rect>
-                        <rect x="14" y="14" width="7" height="7"></rect>
-                        <rect x="3" y="14" width="7" height="7"></rect>
-                      </svg>
-                      <span>Mi Código QR</span>
-                    </button>
                   </div>
                 </div>
 
@@ -738,8 +722,6 @@ export default function Membresias() {
             </div>
           </div>
         )}
-
-        <ClientQrModal isOpen={showQrModal} onClose={() => setShowQrModal(false)} />
 
         <PaymentSuccessModal
           isOpen={Boolean(successPaymentData)}
@@ -1163,8 +1145,6 @@ export default function Membresias() {
           </table>
         )}
       </div>
-
-      <ClientQrModal isOpen={showQrModal} onClose={() => setShowQrModal(false)} />
 
       <PaymentSuccessModal
         isOpen={Boolean(successPaymentData)}
