@@ -7,9 +7,10 @@ import '../styles/userModal.css';
 import {
   getEighteenYearsAgoDate,
   sanitizeDigitsOnly,
+  sanitizeDocumentNumber,
   sanitizeLettersOnly,
   validateDateOfBirth,
-  validateDni,
+  validateDocumentNumber,
   validateName,
   validatePhone,
 } from '../utils/validators';
@@ -75,11 +76,7 @@ export default function UserEditModal({ isOpen, onClose, user, onUserUpdated }) 
       if (apiError) setApiError('');
       return;
     } else if (name === 'numero_documento') {
-      if (formData.tipo_documento === 'dni') {
-        sanitizedValue = sanitizeDigitsOnly(value, 8);
-      } else {
-        sanitizedValue = value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 12);
-      }
+      sanitizedValue = sanitizeDocumentNumber(formData.tipo_documento, value);
     } else if (name === 'phone') {
       sanitizedValue = sanitizeDigitsOnly(value, 9);
       if (sanitizedValue.length > 0 && sanitizedValue[0] !== '9') {
@@ -106,12 +103,8 @@ export default function UserEditModal({ isOpen, onClose, user, onUserUpdated }) 
     const lastNameErr = validateName(formData.last_name, 'El apellido');
     if (lastNameErr) newErrors.last_name = lastNameErr;
 
-    if (formData.tipo_documento === 'dni') {
-      const dniErr = validateDni(formData.numero_documento);
-      if (dniErr) newErrors.numero_documento = dniErr;
-    } else if (!formData.numero_documento.trim() || formData.numero_documento.trim().length < 6) {
-      newErrors.numero_documento = 'El número de documento debe tener entre 6 y 12 caracteres';
-    }
+    const docErr = validateDocumentNumber(formData.tipo_documento, formData.numero_documento);
+    if (docErr) newErrors.numero_documento = docErr;
 
     const phoneErr = validatePhone(formData.phone, false);
     if (phoneErr) newErrors.phone = phoneErr;

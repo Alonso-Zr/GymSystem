@@ -104,7 +104,7 @@ npm run db:demo
 | **Gerente (`MANAGER`)** | `manager@gmail.com` | `SuperSecurePassword123!` | DNI: `00000000` | Acceso total al panel administrativo |
 | **Recepcionista (`RECEPTIONIST`)** | `recepcionista@starkfit.com` | `password123` | DNI: `40556677` | Gestión de clientes, pagos y terminal de acceso |
 | **Cliente (`CLIENT`)** | `juan.perez@example.com` | `password123` | DNI: `40112233` | Membresía mensual activa |
-| **Cliente (`CLIENT`)** | `maria.gomez@example.com` | `password123` | Carnet Ext.: `CE00123456` | Membresía trimestral activa |
+| **Cliente (`CLIENT`)** | `maria.gomez@example.com` | `password123` | Carnet Ext.: `001234567` | Membresía trimestral activa |
 | **Cliente (`CLIENT`)** | `carlos.rodriguez@example.com` | `password123` | DNI: `40334455` | Membresía anual activa |
 | **Cliente (`CLIENT`)** | `ana.torres@example.com` | `password123` | Pasaporte: `PAS998877` | Membresía mensual por vencer |
 

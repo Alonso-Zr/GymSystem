@@ -3,23 +3,16 @@ import {
   dateOfBirthSchema,
   emailSchema,
   nameSchema,
+  numeroDocumentoSchema,
   passwordSchema,
-  phoneSchema
+  phoneSchema,
+  tipoDocumentoSchema,
+  validateDocumentPair,
 } from './common.schema.js';
 
 const role = z.enum(['CLIENT', 'RECEPTIONIST', 'MANAGER', 'TRAINER'], {
   message: 'El rol debe ser CLIENT, RECEPTIONIST, MANAGER o TRAINER',
 });
-
-const tipoDocumentoSchema = z.enum(['dni', 'carnet_extranjeria', 'pasaporte'], {
-  errorMap: () => ({ message: 'Tipo de documento inválido' }),
-});
-
-const numeroDocumentoSchema = z
-  .string({ required_error: 'El número de documento es obligatorio' })
-  .trim()
-  .min(6, 'El número de documento debe tener al menos 6 caracteres')
-  .max(12, 'El número de documento no puede superar los 12 caracteres');
 
 export const createUserSchema = z
   .object({
@@ -35,6 +28,7 @@ export const createUserSchema = z
     specialty: z.string().trim().min(2, 'La especialidad debe tener al menos 2 caracteres').max(100).optional(),
   })
   .superRefine((data, ctx) => {
+    validateDocumentPair(data.tipo_documento, data.numero_documento, ctx);
     if (data.role === 'TRAINER' && !data.specialty) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -61,6 +55,11 @@ export const updateUserSchema = z
     is_active: z.boolean({ invalid_type_error: 'El estado debe ser verdadero o falso' }),
   })
   .partial()
+  .superRefine((data, ctx) => {
+    if (data.numero_documento !== undefined) {
+      validateDocumentPair(data.tipo_documento || 'dni', data.numero_documento, ctx);
+    }
+  })
   .refine((data) => Object.keys(data).length > 0, {
     message: 'Se debe proporcionar al menos un campo para actualizar',
   });
