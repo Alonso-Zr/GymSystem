@@ -275,6 +275,31 @@ export const runMigrations = async ({ closePool = true } = {}) => {
         ('CAT-yoga-01', 'Yoga & Flexibilidad', 'especializada', true),
         ('CAT-boxeo-01', 'Boxeo Fitness', 'especializada', true)
       ON CONFLICT (nombre) DO NOTHING;
+
+      CREATE SEQUENCE IF NOT EXISTS complaints_code_seq START 1;
+
+      CREATE TABLE IF NOT EXISTS complaints (
+        id VARCHAR(30) PRIMARY KEY,
+        code VARCHAR(20) UNIQUE NOT NULL,
+        name VARCHAR(150) NOT NULL,
+        dni VARCHAR(20) NOT NULL,
+        email VARCHAR(150) NOT NULL,
+        phone VARCHAR(20),
+        address TEXT,
+        type VARCHAR(20) NOT NULL CHECK (type IN ('RECLAMO', 'QUEJA')),
+        amount NUMERIC(10, 2),
+        description TEXT,
+        detail TEXT NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'PENDIENTE' CHECK (status IN ('PENDIENTE', 'RESPONDIDO')),
+        manager_response TEXT,
+        responded_by VARCHAR(30) REFERENCES users(id) ON DELETE SET NULL,
+        responded_at TIMESTAMP WITH TIME ZONE,
+        due_date TIMESTAMP WITH TIME ZONE NOT NULL,
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_complaints_status ON complaints(status);
+      CREATE INDEX IF NOT EXISTS idx_complaints_created_at ON complaints(created_at DESC);
     `);
 
     await client.query('COMMIT');

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
+import { complaintsApi } from '../../api';
 import LegalFooter from '../../components/layout/LegalFooter';
 import {
   validateDni,
@@ -18,7 +19,9 @@ export default function LibroReclamaciones() {
   const address = import.meta.env.VITE_COMPANY_ADDRESS || 'Av. Principal 1234, Miraflores, Lima, Perú';
 
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [ticketCode, setTicketCode] = useState('');
+  const [dueDate, setDueDate] = useState('');
   const [formData, setFormData] = useState({
     name: '',
     dni: '',
@@ -48,7 +51,7 @@ export default function LibroReclamaciones() {
     setFormData((prev) => ({ ...prev, [name]: sanitized }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formData.name.trim() || !formData.dni.trim() || !formData.email.trim() || !formData.detail.trim()) {
       toast.error('Por favor complete los campos obligatorios (*)');
@@ -73,9 +76,21 @@ export default function LibroReclamaciones() {
       return;
     }
 
-    setTicketCode(`REC-${Math.floor(100000 + Math.random() * 900000)}`);
-    setSubmitted(true);
-    toast.success('Su reclamo/queja ha sido registrado exitosamente.');
+    setSubmitting(true);
+    try {
+      const res = await complaintsApi.create({
+        ...formData,
+        amount: formData.amount === '' ? null : Number(formData.amount),
+      });
+      setTicketCode(res.complaint.code);
+      setDueDate(res.complaint.due_date);
+      setSubmitted(true);
+      toast.success('Su reclamo/queja ha sido registrado exitosamente.');
+    } catch (err) {
+      toast.error(err.message || 'No se pudo registrar su hoja de reclamación.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -107,10 +122,10 @@ export default function LibroReclamaciones() {
           <div className="claim-success-card">
             <h3>¡Hoja de Reclamación Registrada!</h3>
             <p>
-              Estimado(a) <strong>{formData.name}</strong>, hemos registrado su {formData.type.toLowerCase()} con código de seguimiento temporal <strong>{ticketCode}</strong>.
+              Estimado(a) <strong>{formData.name}</strong>, hemos registrado su {formData.type.toLowerCase()} con código de seguimiento <strong>{ticketCode}</strong>.
             </p>
             <p>
-              De conformidad con la normativa de INDECOPI, la empresa dará respuesta a su solicitud en un plazo no mayor a quince (15) días hábiles al correo electrónico proporcionado ({formData.email}).
+              De conformidad con la normativa de INDECOPI, la empresa dará respuesta a su solicitud en un plazo no mayor a quince (15) días hábiles{dueDate ? ` (hasta el ${new Date(dueDate).toLocaleDateString('es-PE', { timeZone: 'America/Lima' })})` : ''} al correo electrónico proporcionado ({formData.email}).
             </p>
             <button className="btn-primary" onClick={() => navigate('/')} style={{ marginTop: '16px' }}>
               Volver al inicio
@@ -181,8 +196,8 @@ export default function LibroReclamaciones() {
               * La formulación del reclamo no excluye el recurso a otros medios de solución de controversias ni es requisito previo para interponer una denuncia ante el INDECOPI.
             </p>
 
-            <button type="submit" className="btn-primary" style={{ marginTop: '16px', padding: '12px 24px' }}>
-              Enviar Hoja de Reclamación
+            <button type="submit" disabled={submitting} className="btn-primary" style={{ marginTop: '16px', padding: '12px 24px' }}>
+              {submitting ? 'Enviando...' : 'Enviar Hoja de Reclamación'}
             </button>
           </form>
         )}
