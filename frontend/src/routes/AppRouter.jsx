@@ -83,7 +83,6 @@ export default function AppRouter() {
         <Route element={<ProtectedRoute allowedRoles={['MANAGER', 'RECEPTIONIST']} />}>
           <Route path={PATHS.CLIENTS} element={<Clientes />} />
           <Route path={PATHS.STATS} element={<Estadisticas />} />
-          <Route path={PATHS.MANUAL_ACCESS} element={<AccesoManual />} />
         </Route>
 
         {/* Modulos exclusivos del Entrenador */}
@@ -101,6 +100,7 @@ export default function AppRouter() {
 
         {/* Modulos exclusivos de la Recepcionista */}
         <Route element={<ProtectedRoute allowedRoles={['RECEPTIONIST']} />}>
+          <Route path={PATHS.MANUAL_ACCESS} element={<AccesoManual />} />
           <Route path={PATHS.FACIAL_MANAGEMENT} element={<ControlFacial />} />
           <Route path={PATHS.FACIAL_ACCESS} element={<Acceso />} />
           <Route path={PATHS.FACIAL_EXIT} element={<SalidaFacial />} />
