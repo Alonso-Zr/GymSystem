@@ -121,6 +121,12 @@ export default function SalidaFacial() {
   const timerRef = useRef(null);
 
   useEffect(() => {
+    if (inputMethod !== 'facial') {
+      isScanningRef.current = false;
+      setIsReady(false);
+      return undefined;
+    }
+
     let stream = null;
     let interval = null;
     let isMounted = true;
@@ -288,11 +294,12 @@ export default function SalidaFacial() {
 
     return () => {
       isMounted = false;
+      isScanningRef.current = false;
       if (stream) stream.getTracks().forEach((t) => t.stop());
       if (interval) clearInterval(interval);
       if (timerRef.current) clearTimeout(timerRef.current);
     };
-  }, []);
+  }, [inputMethod]);
 
   const checkFaceExit = async (faceEmbedding) => {
     setScanStatus('Verificando identidad e ingreso previo...');
@@ -359,7 +366,7 @@ export default function SalidaFacial() {
     setExitResult(null);
     setErrorReason(null);
     setScanStatus('Escaneando rostros para salida...');
-    isScanningRef.current = true;
+    isScanningRef.current = inputMethod === 'facial';
   };
 
   const triggerErrorState = (msg) => {
@@ -504,8 +511,12 @@ export default function SalidaFacial() {
                 <div className="detail-item">
                   <span className="detail-label">CLIENTE</span>
                   <span className="detail-value">
-                    {identifiedClient.firstName || identifiedClient.first_name}{' '}
-                    {identifiedClient.lastName || identifiedClient.last_name}
+                    {identifiedClient.fullName?.trim() ||
+                      [identifiedClient.firstName || identifiedClient.first_name, identifiedClient.lastName || identifiedClient.last_name]
+                        .filter(Boolean)
+                        .join(' ')
+                        .trim() ||
+                      'Cliente'}
                   </span>
                 </div>
                 <div className="detail-item">

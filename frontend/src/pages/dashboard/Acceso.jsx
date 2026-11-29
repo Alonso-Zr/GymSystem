@@ -124,6 +124,12 @@ export default function AccessScanner() {
   const timerRef = useRef(null);
 
   useEffect(() => {
+    if (inputMethod !== 'facial') {
+      isScanningRef.current = false;
+      setIsReady(false);
+      return undefined;
+    }
+
     let stream = null;
     let interval = null;
     let isMounted = true;
@@ -249,11 +255,12 @@ export default function AccessScanner() {
 
     return () => {
       isMounted = false;
+      isScanningRef.current = false;
       if (stream) stream.getTracks().forEach((t) => t.stop());
       if (interval) clearInterval(interval);
       if (timerRef.current) clearTimeout(timerRef.current);
     };
-  }, []);
+  }, [inputMethod]);
 
   const checkFaceAccess = async (faceEmbedding) => {
     setScanStatus('Verificando identidad y membresía...');
@@ -343,7 +350,7 @@ export default function AccessScanner() {
     setAttendanceResult(null);
     setErrorReason(null);
     setScanStatus('Escaneando rostros...');
-    isScanningRef.current = true;
+    isScanningRef.current = inputMethod === 'facial';
   };
 
   const triggerErrorState = (msg) => {
@@ -473,7 +480,12 @@ export default function AccessScanner() {
                 <div className="detail-item">
                   <span className="detail-label">CLIENTE</span>
                   <span className="detail-value">
-                    {identifiedClient.firstName || identifiedClient.first_name} {identifiedClient.lastName || identifiedClient.last_name}
+                    {identifiedClient.fullName?.trim() ||
+                      [identifiedClient.firstName || identifiedClient.first_name, identifiedClient.lastName || identifiedClient.last_name]
+                        .filter(Boolean)
+                        .join(' ')
+                        .trim() ||
+                      'Cliente'}
                   </span>
                 </div>
                 <div className="detail-item">
