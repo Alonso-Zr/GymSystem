@@ -2,6 +2,7 @@ import Human from '@vladmandic/human';
 import { Check, XCircle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { accessApi } from '../../api/accessApi';
+import DocumentAccessForm from '../../components/DocumentAccessForm';
 import Loader from '../../components/common/Loader';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import '../../styles/acceso.css';
@@ -107,6 +108,7 @@ function evaluateFaceForExit(face, videoWidth, videoHeight) {
 
 export default function SalidaFacial() {
   const videoRef = useRef(null);
+  const [inputMethod, setInputMethod] = useState('facial'); // 'facial' | 'document'
   const [scanStatus, setScanStatus] = useState('Cargando cámara e IA...');
   const [identifiedClient, setIdentifiedClient] = useState(null);
   const [exitResult, setExitResult] = useState(null);
@@ -375,14 +377,57 @@ export default function SalidaFacial() {
     }, 3500);
   };
 
+  const handleDocumentExitSuccess = (res) => {
+    setErrorReason(null);
+    setIdentifiedClient(res.client);
+    setExitResult({
+      message: res.message || 'Salida registrada correctamente',
+      horaSalida: new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }),
+      metodo: 'Documento',
+    });
+  };
+
   return (
-    <DashboardLayout title="Registro de Salida Biométrico">
+    <DashboardLayout title="Registro de Salida">
       <div className="access-terminal-container">
         <div className="terminal-main-card" style={{ padding: '2rem' }}>
-          {!isReady && !errorReason && (
+          <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className={inputMethod === 'facial' ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => {
+                setInputMethod('facial');
+                resetScannerState();
+              }}
+            >
+              Reconocimiento Facial
+            </button>
+            <button
+              type="button"
+              className={inputMethod === 'document' ? 'btn-primary' : 'btn-secondary'}
+              onClick={() => {
+                setInputMethod('document');
+                isScanningRef.current = false;
+                setErrorReason(null);
+                setExitResult(null);
+              }}
+            >
+              Documento (DNI / CE / Pasaporte)
+            </button>
+          </div>
+
+          {inputMethod === 'facial' && !isReady && !errorReason && (
             <div style={{ height: '360px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <Loader text="Iniciando cámara y optimizando modelos de IA..." />
             </div>
+          )}
+
+          {inputMethod === 'document' && !exitResult && (
+            <DocumentAccessForm
+              mode="exit"
+              onSuccess={handleDocumentExitSuccess}
+              onError={triggerExitDenied}
+            />
           )}
 
           <div
@@ -392,7 +437,7 @@ export default function SalidaFacial() {
               height: '400px',
               margin: '0 auto',
               maxWidth: '640px',
-              display: (!isReady || exitResult) ? 'none' : 'block',
+              display: (inputMethod !== 'facial' || !isReady || exitResult) ? 'none' : 'block',
             }}
           >
             <video
