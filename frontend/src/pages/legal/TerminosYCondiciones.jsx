@@ -74,7 +74,7 @@ export default function TerminosYCondiciones() {
             <strong>Emisión Automática de Comprobantes:</strong> De acuerdo con la normativa tributaria emitida por la Superintendencia Nacional de Aduanas y de Administración Tributaria (SUNAT), por cada pago efectuado se emitirá de manera automática el Comprobante de Pago Electrónico correspondiente (<strong>Boleta de Venta Electrónica</strong> o <strong>Factura Electrónica</strong>) bajo el estándar oficial Greenter UBL 2.1 canalizado a través de APIsPERU.
           </p>
           <p>
-            <strong>Disponibilidad y Descarga:</strong> El usuario puede consultar y descargar su comprobante oficial en formato PDF en cualquier momento desde su panel de usuario («Mi Membresía» / «Mi Estado» &gt; Historial de membresías y pagos).
+            <strong>Disponibilidad y Descarga:</strong> El usuario puede consultar y descargar su comprobante oficial en formato PDF en cualquier momento desde su panel de usuario («Información de la Membresía» / «Mi Estado» &gt; Historial de membresías y pagos).
           </p>
         </section>
 

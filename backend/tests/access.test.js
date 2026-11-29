@@ -285,4 +285,75 @@ describe('Access Control & Dynamic QR (/api/access)', () => {
       expect(res.body.uniqueClients).toBeGreaterThanOrEqual(1);
     });
   });
+
+  describe('POST /api/access/confirm-exit y POST /api/access/close-day', () => {
+    it('Permite registrar salida manual por DNI y rechaza si ya no hay ingreso abierto (409)', async () => {
+      // clientWithMembership ingresó por DNI en el bloque anterior
+      const exitRes = await api
+        .post('/api/access/confirm-exit')
+        .set(managerHeaders)
+        .send({ tipo_documento: 'dni', numero_documento: clientWithMembership.numero_documento });
+
+      expect(exitRes.status).toBe(200);
+      expect(exitRes.body.success).toBe(true);
+      expect(exitRes.body.status).toBe('EXIT_REGISTERED');
+      expect(exitRes.body.attendance.exitMethod).toBe('acceso_manual');
+
+      const repeatExit = await api
+        .post('/api/access/confirm-exit')
+        .set(managerHeaders)
+        .send({ tipo_documento: 'dni', numero_documento: clientWithMembership.numero_documento });
+
+      expect(repeatExit.status).toBe(409);
+      expect(repeatExit.body.code).toBe('NO_OPEN_ENTRY');
+    });
+
+    it('Permite registrar salida por QR dinámico (200)', async () => {
+      // Reingreso por DNI primero
+      const entryRes = await api
+        .post('/api/access/validate')
+        .set(managerHeaders)
+        .send({ tipo_documento: 'dni', numero_documento: clientWithMembership.numero_documento });
+      expect(entryRes.status).toBe(200);
+
+      // Generar QR y usarlo para registrar salida
+      const qrRes = await api.get('/api/access/my-qr').set(clientHeadersWithMem);
+      const exitRes = await api
+        .post('/api/access/confirm-exit')
+        .set(managerHeaders)
+        .send({ qrToken: qrRes.body.token });
+
+      expect(exitRes.status).toBe(200);
+      expect(exitRes.body.attendance.exitMethod).toBe('qr');
+    });
+
+    it('Permite al GERENTE cerrar jornada vía POST /api/access/close-day y deniega a CLIENT (403)', async () => {
+      const deniedRes = await api
+        .post('/api/access/close-day')
+        .set(clientHeadersWithMem);
+      expect(deniedRes.status).toBe(403);
+
+      // Crear un ingreso abierto y cerrar la jornada
+      const entryRes = await api
+        .post('/api/access/validate')
+        .set(managerHeaders)
+        .send({ tipo_documento: 'dni', numero_documento: clientWithMembership.numero_documento });
+      expect(entryRes.status).toBe(200);
+
+      const closeRes = await api
+        .post('/api/access/close-day')
+        .set(managerHeaders);
+      expect(closeRes.status).toBe(200);
+      expect(closeRes.body.success).toBe(true);
+      expect(closeRes.body.closedCount).toBeGreaterThanOrEqual(1);
+
+      // Tras cerrar jornada, no debe quedar ingreso abierto
+      const exitAfterClose = await api
+        .post('/api/access/confirm-exit')
+        .set(managerHeaders)
+        .send({ tipo_documento: 'dni', numero_documento: clientWithMembership.numero_documento });
+      expect(exitAfterClose.status).toBe(409);
+      expect(exitAfterClose.body.code).toBe('NO_OPEN_ENTRY');
+    });
+  });
 });

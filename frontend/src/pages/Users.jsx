@@ -68,8 +68,10 @@ export default function Users() {
     return `${first}${last}` || 'U';
   };
 
-  // Filtrar en la UI exclusivamente usuarios del personal (Gerentes y Recepcionistas, excluyendo clientes)
-  const staffUsers = users.filter((user) => user.role !== 'CLIENT');
+  // Filtrar en la UI exclusivamente usuarios administrativos (Gerentes y Recepcionistas, excluyendo clientes y entrenadores)
+  const staffUsers = users.filter(
+    (user) => user.role === 'MANAGER' || user.role === 'RECEPTIONIST'
+  );
 
   const filteredUsers = staffUsers.filter((user) => {
     // Filtro por Rol

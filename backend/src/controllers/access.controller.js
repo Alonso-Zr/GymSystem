@@ -1,4 +1,6 @@
 import {
+  closeAllOpenAttendancesNow,
+  closeExpiredAttendances,
   getLatestOpenTodayAttendanceByUser,
   getTodayAttendanceByUser,
   getTodayAttendanceStats,
@@ -338,6 +340,7 @@ export const validateAccess = async (req, res) => {
     });
   }
 
+  await closeExpiredAttendances();
   const openEntry = await getLatestOpenTodayAttendanceByUser(user.id);
   if (openEntry) {
     return res.status(409).json({
@@ -411,41 +414,81 @@ export const validateAccess = async (req, res) => {
 };
 
 /**
- * Registra formalmente la salida del cliente si cuenta con un ingreso previo hoy sin salida.
+ * Registra formalmente la salida del cliente (facial por userId, QR o documento manual).
  * POST /api/access/confirm-exit
  */
 export const confirmExit = async (req, res) => {
-  const { userId } = req.body;
+  const { userId, qrToken, tipo_documento, numero_documento } = req.body;
 
-  if (!userId) {
-    return res.status(400).json({
-      success: false,
-      error: 'Falta userId para registrar la salida',
-    });
-  }
+  let targetUserId = userId || null;
+  let exitMethod = 'facial';
+  let tokenJti = null;
+  let tokenExp = null;
 
   try {
-    const user = await findUserById(userId);
+    if (qrToken) {
+      exitMethod = 'qr';
+      const verification = verifyAccessQrToken(qrToken);
+      if (!verification.valid) {
+        return res.status(400).json({
+          success: false,
+          status: 'DENIED',
+          code: verification.reason,
+          error: verification.message,
+        });
+      }
+      targetUserId = verification.payload.uid;
+      tokenJti = verification.payload.jti;
+      tokenExp = verification.payload.exp;
+    } else if (numero_documento) {
+      exitMethod = 'acceso_manual';
+      const userByDoc = await findUserByDocument(tipo_documento, numero_documento);
+      if (!userByDoc) {
+        return res.status(404).json({
+          success: false,
+          status: 'DENIED',
+          code: 'USER_NOT_FOUND',
+          error: `No se encontró ningún usuario con el documento ${numero_documento}`,
+        });
+      }
+      targetUserId = userByDoc.id;
+    } else if (!targetUserId) {
+      return res.status(400).json({
+        success: false,
+        code: 'MISSING_CREDENTIALS',
+        error: 'Debe proporcionar userId, qrToken o numero_documento para registrar la salida',
+      });
+    }
+
+    const user = await findUserById(targetUserId);
     if (!user) {
       return res.status(404).json({
         success: false,
+        code: 'USER_NOT_FOUND',
         error: 'Usuario no encontrado',
       });
     }
 
-    const openAttendance = await getLatestOpenTodayAttendanceByUser(userId);
+    await closeExpiredAttendances();
+    const openAttendance = await getLatestOpenTodayAttendanceByUser(user.id);
     if (!openAttendance) {
       return res.status(409).json({
         success: false,
         code: 'NO_OPEN_ENTRY',
         error: 'No existe un ingreso previo sin salida registrada hoy para este cliente',
+        client: {
+          id: user.id,
+          fullName: `${user.first_name} ${user.last_name}`,
+          tipo_documento: user.tipo_documento,
+          numero_documento: user.numero_documento,
+        },
       });
     }
 
     const updatedAttendance = await registerExitOnAttendance({
       attendanceId: openAttendance.id,
       exitRegisteredBy: req.user?.id || null,
-      exitMethod: 'facial',
+      exitMethod,
     });
 
     if (!updatedAttendance) {
@@ -456,10 +499,20 @@ export const confirmExit = async (req, res) => {
       });
     }
 
+    if (tokenJti) {
+      markTokenAsUsed(tokenJti, tokenExp);
+    }
+
     return res.status(200).json({
       success: true,
       status: 'EXIT_REGISTERED',
       message: 'Salida registrada exitosamente',
+      client: {
+        id: user.id,
+        fullName: `${user.first_name} ${user.last_name}`,
+        tipo_documento: user.tipo_documento,
+        numero_documento: user.numero_documento,
+      },
       attendance: {
         id: updatedAttendance.id,
         entryAt: updatedAttendance.created_at,
@@ -470,6 +523,29 @@ export const confirmExit = async (req, res) => {
   } catch (error) {
     console.error('Error al confirmar salida:', error);
     return res.status(500).json({ success: false, error: 'Error al registrar salida' });
+  }
+};
+
+/**
+ * Cierra manualmente todas las asistencias abiertas (cierre de jornada).
+ * POST /api/access/close-day
+ */
+export const closeDayAttendances = async (req, res) => {
+  try {
+    const closedCount = await closeAllOpenAttendancesNow({
+      closedBy: req.user?.id || null,
+    });
+    return res.status(200).json({
+      success: true,
+      closedCount,
+      message:
+        closedCount > 0
+          ? `Se cerraron ${closedCount} asistencia(s) abierta(s) al cierre de jornada.`
+          : 'No había asistencias abiertas pendientes de salida.',
+    });
+  } catch (error) {
+    console.error('Error al cerrar jornada:', error);
+    return res.status(500).json({ success: false, error: 'Error al cerrar las asistencias del día' });
   }
 };
 
@@ -593,7 +669,8 @@ export const confirmAttendance = async (req, res) => {
       });
     }
 
-    const openEntry = await getLatestOpenTodayAttendanceByUser(user.id);
+    await closeExpiredAttendances();
+  const openEntry = await getLatestOpenTodayAttendanceByUser(user.id);
     if (openEntry) {
       return res.status(409).json({
         success: false,

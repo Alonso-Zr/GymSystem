@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Area,
   AreaChart,
@@ -13,20 +14,23 @@ import {
   XAxis,
   YAxis
 } from 'recharts';
+import { toast } from 'sonner';
+import { accessApi } from '../../api/accessApi';
 import { dashboardApi } from '../../api/dashboardApi';
 import DashboardLayout from '../../components/layout/DashboardLayout';
+import { useAuth } from '../../context/AuthContext';
+import { PATHS } from '../../routes/paths';
 import '../../styles/estadisticas.css';
 
 const COLORS = ['#2563eb', '#10b981', '#f59e0b', '#8b5cf6', '#ef4444', '#06b6d4'];
 
 export default function Estadisticas() {
+  const { user } = useAuth();
+  const isManager = user?.role === 'MANAGER';
   const [loading, setLoading] = useState(true);
+  const [closingDay, setClosingDay] = useState(false);
   const [error, setError] = useState(null);
   const [data, setData] = useState(null);
-
-  const [capacityInput, setCapacityInput] = useState('');
-  const [savingCapacity, setSavingCapacity] = useState(false);
-  const [capacityFeedback, setCapacityFeedback] = useState(null);
 
   useEffect(() => {
     loadDashboard();
@@ -37,9 +41,6 @@ export default function Estadisticas() {
       setLoading(true);
       const response = await dashboardApi.getDashboardData();
       setData(response);
-      if (response?.capacity?.maxCapacity != null) {
-        setCapacityInput(String(response.capacity.maxCapacity));
-      }
       setError(null);
     } catch (err) {
       setError(err.message);
@@ -48,39 +49,16 @@ export default function Estadisticas() {
     }
   };
 
-  const handleUpdateCapacity = async (e) => {
-    e.preventDefault();
-    const value = Number(capacityInput);
-    if (!Number.isInteger(value) || value <= 0) {
-      setCapacityFeedback({
-        type: 'error',
-        text: 'Ingresa un número entero mayor a 0 para el aforo máximo.',
-      });
-      return;
-    }
-
+  const handleCloseDay = async () => {
+    setClosingDay(true);
     try {
-      setSavingCapacity(true);
-      setCapacityFeedback(null);
-      const res = await dashboardApi.updateCapacity(value);
-      setData((prev) => ({
-        ...prev,
-        capacity: res.capacity,
-      }));
-      if (res?.capacity?.maxCapacity != null) {
-        setCapacityInput(String(res.capacity.maxCapacity));
-      }
-      setCapacityFeedback({
-        type: 'success',
-        text: 'Aforo máximo actualizado correctamente.',
-      });
+      const res = await accessApi.closeDay();
+      toast.success(res?.message || 'Jornada cerrada correctamente.');
+      await loadDashboard();
     } catch (err) {
-      setCapacityFeedback({
-        type: 'error',
-        text: err.response?.data?.error || err.message || 'No se pudo actualizar el aforo.',
-      });
+      toast.error(err.message || 'No se pudo cerrar la jornada.');
     } finally {
-      setSavingCapacity(false);
+      setClosingDay(false);
     }
   };
 
@@ -140,7 +118,7 @@ export default function Estadisticas() {
               </div>
             </div>
 
-            {/* CONTROL Y VISUALIZACIÓN DE AFORO */}
+            {/* VISUALIZACIÓN DE AFORO */}
             <div className="estadisticas-card" style={{ marginBottom: '24px' }}>
               <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '16px' }}>
                 <div>
@@ -171,57 +149,28 @@ export default function Estadisticas() {
                   </p>
                 </div>
 
-                <form onSubmit={handleUpdateCapacity} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <label htmlFor="maxCapacityInput" style={{ fontSize: '13px', fontWeight: 600, color: '#374151' }}>
-                    Límite de aforo:
-                  </label>
-                  <input
-                    id="maxCapacityInput"
-                    type="number"
-                    min="1"
-                    value={capacityInput}
-                    onChange={(e) => setCapacityInput(e.target.value)}
-                    style={{
-                      width: '92px',
-                      padding: '6px 10px',
-                      borderRadius: '6px',
-                      border: '1px solid #d1d5db',
-                      fontSize: '14px',
-                    }}
-                  />
-                  <button
-                    type="submit"
-                    disabled={savingCapacity}
-                    style={{
-                      padding: '7px 14px',
-                      borderRadius: '6px',
-                      border: 'none',
-                      background: '#2563eb',
-                      color: '#ffffff',
-                      fontWeight: 600,
-                      fontSize: '13px',
-                      cursor: savingCapacity ? 'not-allowed' : 'pointer',
-                      opacity: savingCapacity ? 0.7 : 1,
-                    }}
-                  >
-                    {savingCapacity ? 'Guardando...' : 'Actualizar Aforo'}
-                  </button>
-                </form>
+                {isManager && (
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={closingDay || currentOccupancy === 0}
+                      onClick={handleCloseDay}
+                      style={{ fontSize: '13px', padding: '7px 14px' }}
+                      title={currentOccupancy === 0 ? 'No hay asistencias abiertas hoy' : 'Cerrar todas las asistencias abiertas'}
+                    >
+                      {closingDay ? 'Cerrando...' : 'Cerrar jornada'}
+                    </button>
+                    <Link
+                      to={PATHS.SETTINGS}
+                      className="btn-secondary"
+                      style={{ textDecoration: 'none', fontSize: '13px', padding: '7px 14px' }}
+                    >
+                      Configurar límite
+                    </Link>
+                  </div>
+                )}
               </div>
-
-              {capacityFeedback && (
-                <p
-                  style={{
-                    marginTop: '10px',
-                    marginBottom: 0,
-                    fontSize: '13px',
-                    fontWeight: 500,
-                    color: capacityFeedback.type === 'error' ? '#dc2626' : '#059669',
-                  }}
-                >
-                  {capacityFeedback.text}
-                </p>
-              )}
             </div>
 
             {/* 4. GRÁFICO CONTINUO DE INGRESOS POR MES */}

@@ -30,6 +30,11 @@ export const registerSchema = z.object({
     .max(12, 'El número de documento no puede superar los 12 caracteres'),
   phone: phoneSchema.optional(),
   date_of_birth: dateOfBirthSchema,
+  acceptTerms: z
+    .boolean({ required_error: 'Debes aceptar los Términos y Condiciones y la Política de Privacidad para registrarte' })
+    .refine((val) => val === true, {
+      message: 'Debes aceptar los Términos y Condiciones y la Política de Privacidad para registrarte',
+    }),
 });
 
 export const forgotPasswordSchema = z.object({

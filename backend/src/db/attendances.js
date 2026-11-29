@@ -88,8 +88,51 @@ export const listAttendancesByUser = async (userId, { limit = 50, offset = 0 } =
   return rows;
 };
 
+// Cierra automáticamente asistencias abiertas de días pasados o de hoy si ya pasó la hora de cierre
+export const closeExpiredAttendances = async () => {
+  const { rowCount } = await pool.query(`
+    WITH cfg AS (
+      SELECT COALESCE(
+        (SELECT closing_time FROM gym_settings WHERE id = 'default' LIMIT 1),
+        '22:00:00'::time
+      ) AS close_time
+    )
+    UPDATE attendances a
+    SET
+      exited_at = GREATEST(
+        a.created_at,
+        ((a.created_at AT TIME ZONE 'America/Lima')::date + cfg.close_time) AT TIME ZONE 'America/Lima'
+      ),
+      exit_method = 'auto_cierre'
+    FROM cfg
+    WHERE a.exited_at IS NULL
+      AND (
+        (a.created_at AT TIME ZONE 'America/Lima')::date < ${TODAY_LIMA}
+        OR (
+          (a.created_at AT TIME ZONE 'America/Lima')::date = ${TODAY_LIMA}
+          AND (now() AT TIME ZONE 'America/Lima')::time >= cfg.close_time
+        )
+      )
+  `);
+  return rowCount;
+};
+
+// Cierra manualmente todas las asistencias abiertas (fin de jornada adelantado por el gerente)
+export const closeAllOpenAttendancesNow = async ({ closedBy = null } = {}) => {
+  const { rowCount } = await pool.query(
+    `UPDATE attendances
+     SET exited_at = NOW(),
+         exit_method = 'cierre_manual',
+         exit_registered_by = $1
+     WHERE exited_at IS NULL`,
+    [closedBy]
+  );
+  return rowCount;
+};
+
 // Métricas de afluencia del día de hoy
 export const getTodayAttendanceStats = async () => {
+  await closeExpiredAttendances();
   const { rows } = await pool.query(`
     SELECT
       COUNT(*)::int AS total_visits,

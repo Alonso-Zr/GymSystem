@@ -49,6 +49,7 @@ export const createTestClientUser = async (customEmail = null) => {
       numero_documento: dni,
       phone: '987654321',
       date_of_birth: '1998-04-12',
+      acceptTerms: true,
     });
 
   if (regRes.status !== 201) {

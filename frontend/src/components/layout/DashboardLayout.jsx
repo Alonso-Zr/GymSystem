@@ -115,13 +115,24 @@ export default function DashboardLayout({ title, children }) {
       ),
     },
     {
-      name: user?.role === 'CLIENT' ? 'Mi Membresía' : 'Historial de Membresías',
+      name: user?.role === 'CLIENT' ? 'Información de la Membresía' : 'Historial de Membresías',
       path: PATHS.MEMBERSHIPS,
       roles: ['MANAGER', 'CLIENT'],
       icon: (
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect>
           <line x1="1" y1="10" x2="23" y2="10"></line>
+        </svg>
+      ),
+    },
+    {
+      name: 'Mis Asistencias',
+      path: PATHS.ATTENDANCES,
+      roles: ['CLIENT'],
+      icon: (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <path d="M9 11l3 3L22 4"></path>
+          <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
         </svg>
       ),
     },

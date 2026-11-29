@@ -119,6 +119,7 @@ export default function Clientes() {
   });
 
   const canManageClients = ['MANAGER', 'RECEPTIONIST'].includes(currentUser?.role);
+  const canCreateClients = currentUser?.role === 'RECEPTIONIST';
 
   return (
     <DashboardLayout title="Gestión de Clientes">
@@ -183,8 +184,8 @@ export default function Clientes() {
               </button>
             )}
 
-            {/* Botón Nuevo Cliente */}
-            {canManageClients && (
+            {/* Botón Nuevo Cliente (solo Recepcionista) */}
+            {canCreateClients && (
               <button
                 type="button"
                 onClick={() => setIsCreateModalOpen(true)}

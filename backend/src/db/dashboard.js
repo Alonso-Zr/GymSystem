@@ -1,4 +1,5 @@
 import { pool } from './index.js';
+import { closeExpiredAttendances } from './attendances.js';
 
 const TODAY_LIMA = `(now() AT TIME ZONE 'America/Lima')::date`;
 const DEFAULT_MAX_CAPACITY = 50;
@@ -38,6 +39,7 @@ export async function getCurrentOccupancy() {
 }
 
 export async function getCapacityStatus() {
+  await closeExpiredAttendances();
   const [maxCapacity, currentOccupancy] = await Promise.all([
     getMaxCapacity(),
     getCurrentOccupancy(),

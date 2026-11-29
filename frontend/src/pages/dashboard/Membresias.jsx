@@ -9,7 +9,6 @@ import { invoicesApi } from '../../api/invoicesApi';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import Loader from '../../components/common/Loader';
 import ClientQrModal from '../../components/ClientQrModal';
-import ClientAttendanceHistory from '../../components/ClientAttendanceHistory';
 import PaymentSuccessModal from '../../components/PaymentSuccessModal';
 import { useAuth } from '../../context/AuthContext';
 import '../../styles/memberships.css';
@@ -347,7 +346,7 @@ export default function Membresias() {
     const daysRemaining = activeMembership ? calculateDaysRemaining(activeMembership.end_date) : 0;
 
     return (
-      <DashboardLayout title="Mi Membresía">
+      <DashboardLayout title="Información de la Membresía">
         {/* Barra superior de pestañas del cliente */}
         <div className="client-tabs-nav">
           <button
@@ -356,13 +355,6 @@ export default function Membresias() {
             onClick={() => setActiveTab('mine')}
           >
             Mi Estado
-          </button>
-          <button
-            type="button"
-            className={`client-tab-btn ${activeTab === 'attendances' ? 'active' : ''}`}
-            onClick={() => setActiveTab('attendances')}
-          >
-            Mis Asistencias
           </button>
           <button
             type="button"
@@ -442,6 +434,26 @@ export default function Membresias() {
                   </div>
                 </div>
 
+                {/* Aviso preventivo próximo a vencer */}
+                {daysRemaining <= 5 && (
+                  <div
+                    style={{
+                      marginTop: '14px',
+                      padding: '10px 14px',
+                      borderRadius: '8px',
+                      backgroundColor: '#fffbeb',
+                      border: '1px solid #fde68a',
+                      color: '#92400e',
+                      fontSize: '0.84rem',
+                      fontWeight: 500,
+                    }}
+                  >
+                    {daysRemaining === 0
+                      ? 'Tu plan vence hoy. Apenas finalice podrás renovarlo aquí o elegir otro plan.'
+                      : `Tu plan vence en ${daysRemaining} ${daysRemaining === 1 ? 'día' : 'días'}. Apenas finalice podrás renovarlo aquí o elegir otro plan.`}
+                  </div>
+                )}
+
                 {/* Zona de cancelación de membresía */}
                 <div className="active-card-footer">
                   <div className="footer-action-row">
@@ -455,27 +467,53 @@ export default function Membresias() {
                   </div>
                 </div>
               </div>
-            ) : (
-              <div className="no-membership-card">
-                <div className="no-membership-icon">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                    <rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect>
-                    <line x1="1" y1="10" x2="23" y2="10"></line>
-                  </svg>
+            ) : (() => {
+              const lastMembership = pastMemberships[0] || null;
+              const lastPlan = lastMembership ? plans.find((p) => p.id === lastMembership.plan_id) : null;
+
+              return (
+                <div className="no-membership-card">
+                  <div className="no-membership-icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                      <rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect>
+                      <line x1="1" y1="10" x2="23" y2="10"></line>
+                    </svg>
+                  </div>
+                  <h3>
+                    {lastMembership
+                      ? lastMembership.status === 'EXPIRED'
+                        ? 'Tu membresía ha vencido'
+                        : 'No tienes una membresía activa'
+                      : 'No tienes ninguna membresía activa'}
+                  </h3>
+                  <p>
+                    {lastMembership
+                      ? lastMembership.status === 'EXPIRED'
+                        ? `Tu ${lastMembership.plan_name} finalizó el ${formatDate(lastMembership.end_date)}. Puedes renovarlo ahora mismo o elegir otro plan.`
+                        : `Tu última suscripción (${lastMembership.plan_name}) fue cancelada. Puedes volver a activarla o elegir otro plan.`
+                      : 'Inscríbete a cualquiera de nuestros planes para comenzar tu entrenamiento hoy mismo.'}
+                  </p>
+                  <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
+                    {lastPlan && (
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        onClick={() => handleOpenBillingModal(lastPlan)}
+                      >
+                        Renovar {lastPlan.name}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={lastPlan ? 'btn-secondary' : 'btn-primary'}
+                      onClick={() => setActiveTab('explore')}
+                    >
+                      {lastPlan ? 'Cambiar de plan' : 'Explorar planes disponibles'}
+                    </button>
+                  </div>
                 </div>
-                <h3>No tienes ninguna membresía activa</h3>
-                <p>
-                  Inscríbete a cualquiera de nuestros planes para comenzar tu entrenamiento hoy mismo.
-                </p>
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={() => setActiveTab('explore')}
-                >
-                  Explorar planes disponibles
-                </button>
-              </div>
-            )}
+              );
+            })()}
 
             {/* Historial de Membresías y Comprobantes de Pago */}
             <div className="history-section">
@@ -569,8 +607,6 @@ export default function Membresias() {
               </div>
             </div>
           </div>
-        ) : activeTab === 'attendances' ? (
-          <ClientAttendanceHistory onOpenQrModal={() => setShowQrModal(true)} />
         ) : (
           /* Pestaña: Explorar Planes */
           <div className="client-explore-plans">
