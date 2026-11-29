@@ -19,7 +19,7 @@ export const createComplaintSchema = z.object({
     errorMap: () => ({ message: 'El tipo debe ser RECLAMO o QUEJA' }),
   }),
   amount: z
-    .union([z.number(), z.string()])
+    .union([z.number(), z.string(), z.null()])
     .optional()
     .transform((val) => {
       if (val === undefined || val === null || val === '') return null;

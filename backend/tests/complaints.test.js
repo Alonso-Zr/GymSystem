@@ -39,6 +39,21 @@ describe('Complaints Endpoints (/api/complaints)', () => {
     createdComplaintId = res.body.complaint.id;
   });
 
+  it('POST /api/complaints permite omitir el monto opcional (amount: null) (201)', async () => {
+    const res = await api.post('/api/complaints').send({
+      name: 'Lucia Vega',
+      dni: '71234567',
+      email: 'lucia.reclamo@example.com',
+      type: 'QUEJA',
+      amount: null,
+      detail: 'Demora en atención en recepción.',
+    });
+
+    expect(res.status).toBe(201);
+    expect(res.body.complaint.amount).toBeNull();
+    await pool.query('DELETE FROM complaints WHERE id = $1', [res.body.complaint.id]);
+  });
+
   it('POST /api/complaints rechaza datos inválidos (400)', async () => {
     const res = await api.post('/api/complaints').send({
       name: 'A',
