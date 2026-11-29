@@ -16,8 +16,20 @@ describe('Access Control & Dynamic QR (/api/access)', () => {
   let clientHeadersWithoutMem;
   let testPlan;
   let activeMembershipId;
+  let originalClosingTime = null;
 
   beforeAll(async () => {
+    // Evitar que el cierre automático de jornada (22:00 Lima) cierre las asistencias si los tests corren de noche
+    const { rows: settingsRows } = await pool.query(
+      "SELECT closing_time FROM gym_settings WHERE id = 'default' LIMIT 1"
+    );
+    originalClosingTime = settingsRows[0]?.closing_time || null;
+    await pool.query(
+      `INSERT INTO gym_settings (id, max_capacity, total_rooms, opening_time, closing_time)
+       VALUES ('default', 50, 5, '06:00:00', '23:59:59')
+       ON CONFLICT (id) DO UPDATE SET closing_time = '23:59:59'`
+    );
+
     const managerAuth = await getManagerAuth();
     managerHeaders = managerAuth.headers;
 
@@ -63,6 +75,11 @@ describe('Access Control & Dynamic QR (/api/access)', () => {
       await pool.query('DELETE FROM attendances WHERE membership_id IN (SELECT id FROM memberships WHERE plan_id = $1)', [testPlan.id]);
       await pool.query('DELETE FROM memberships WHERE plan_id = $1', [testPlan.id]);
       await pool.query('DELETE FROM plans WHERE id = $1', [testPlan.id]);
+    }
+    if (originalClosingTime) {
+      await pool.query("UPDATE gym_settings SET closing_time = $1 WHERE id = 'default'", [originalClosingTime]);
+    } else {
+      await pool.query("DELETE FROM gym_settings WHERE id = 'default'");
     }
   });
 

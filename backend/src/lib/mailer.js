@@ -31,13 +31,54 @@ const formatDateLima = (value) => {
   });
 };
 
+const sendViaResendApi = async ({ apiKey, from, to, subject, text, html }) => {
+  const response = await fetch('https://api.resend.com/emails', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      from,
+      to: Array.isArray(to) ? to : [to],
+      subject,
+      text,
+      html,
+    }),
+    signal: AbortSignal.timeout(6000),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Resend API error (${response.status}): ${errText}`);
+  }
+
+  const data = await response.json();
+  return { sent: true, messageId: data?.id || null };
+};
+
 export const sendEmail = async ({ to, subject, text, html }) => {
+  if (process.env.NODE_ENV === 'test') {
+    return { sent: false, skipped: true };
+  }
+
+  const from = process.env.SMTP_FROM || process.env.SMTP_USER || 'StarkFit <no-reply@auth.hserver.uk>';
+  const resendKey =
+    process.env.RESEND_API_KEY ||
+    ((process.env.SMTP_HOST?.includes('resend.com') || process.env.SMTP_USER === 'resend') &&
+    process.env.SMTP_PASS?.startsWith('re_')
+      ? process.env.SMTP_PASS
+      : null);
+
+  if (resendKey) {
+    return sendViaResendApi({ apiKey: resendKey, from, to, subject, text, html });
+  }
+
   const transporter = createTransporter();
   if (!transporter) {
     return { sent: false, skipped: true };
   }
 
-  const from = process.env.SMTP_FROM || process.env.SMTP_USER;
   const info = await transporter.sendMail({ from, to, subject, text, html });
   return { sent: true, messageId: info.messageId };
 };
