@@ -9,7 +9,7 @@ import {
   getManagerAuth,
 } from '../../helpers.js';
 
-describe('HU-008 - Gestión de planes de membresía (CP-01 a CP-16)', () => {
+describe('HU-008 - Gestión de planes de membresía (CP-01 a CP-18)', () => {
   let manager;
   let client;
   const createdPlanIds = [];
@@ -434,5 +434,69 @@ describe('HU-008 - Gestión de planes de membresía (CP-01 a CP-16)', () => {
       .set(manager.headers)
       .send({ name: planA.body.plan.name });
     expect(renameDup.status).toBe(409);
+  });
+
+  it('CP-17: MANAGER consulta GET /api/plans/all y ve tanto planes activos como desactivados (200)', async () => {
+    const activePlan = await api
+      .post('/api/plans')
+      .set(manager.headers)
+      .send({
+        name: `Plan Admin Activo ${Date.now()}`,
+        description: 'Plan activo',
+        price: 60,
+        duration_days: 30,
+        is_active: true,
+      });
+    expect(activePlan.status).toBe(201);
+    createdPlanIds.push(activePlan.body.plan.id);
+
+    const inactivePlan = await api
+      .post('/api/plans')
+      .set(manager.headers)
+      .send({
+        name: `Plan Admin Inactivo ${Date.now()}`,
+        description: 'Plan desactivado',
+        price: 70,
+        duration_days: 30,
+        is_active: false,
+      });
+    expect(inactivePlan.status).toBe(201);
+    createdPlanIds.push(inactivePlan.body.plan.id);
+
+    const res = await api.get('/api/plans/all').set(manager.headers);
+    expect(res.status).toBe(200);
+    expect(res.body.plans.some((p) => p.id === activePlan.body.plan.id && p.is_active === true)).toBe(true);
+    expect(res.body.plans.some((p) => p.id === inactivePlan.body.plan.id && p.is_active === false)).toBe(true);
+  });
+
+  it('CP-18: Rechaza eliminar un plan que ya tiene membresías asociadas (409)', async () => {
+    const planRes = await api
+      .post('/api/plans')
+      .set(manager.headers)
+      .send({
+        name: `Plan Con Membresia ${Date.now()}`,
+        description: 'Plan en uso por un cliente',
+        price: 80,
+        duration_days: 30,
+        is_active: true,
+      });
+    expect(planRes.status).toBe(201);
+    const planId = planRes.body.plan.id;
+    createdPlanIds.push(planId);
+
+    const memRes = await api
+      .post('/api/memberships')
+      .set(manager.headers)
+      .send({
+        user_id: client.user.id,
+        plan_id: planId,
+      });
+    expect(memRes.status).toBe(201);
+
+    const delRes = await api.delete(`/api/plans/${planId}`).set(manager.headers);
+    expect(delRes.status).toBe(409);
+    expect(delRes.body.error).toMatch(/membresías asociadas/i);
+
+    await pool.query('DELETE FROM memberships WHERE id = $1', [memRes.body.membership.id]);
   });
 });
