@@ -3,8 +3,11 @@ import {
   dateOfBirthSchema,
   emailSchema,
   nameSchema,
+  numeroDocumentoSchema,
   passwordSchema,
   phoneSchema,
+  tipoDocumentoSchema,
+  validateDocumentPair,
 } from './common.schema.js';
 
 export const loginSchema = z.object({
@@ -21,13 +24,8 @@ export const registerSchema = z.object({
   password: passwordSchema,
   first_name: nameSchema('El nombre'),
   last_name: nameSchema('El apellido'),
-  tipo_documento: z.enum(['dni', 'carnet_extranjeria', 'pasaporte'], {
-    errorMap: () => ({ message: 'Tipo de documento inválido' }),
-  }),
-  numero_documento: z.string({ required_error: 'El número de documento es obligatorio' })
-    .trim()
-    .min(6, 'El número de documento debe tener al menos 6 caracteres')
-    .max(12, 'El número de documento no puede superar los 12 caracteres'),
+  tipo_documento: tipoDocumentoSchema,
+  numero_documento: numeroDocumentoSchema,
   phone: phoneSchema.optional(),
   date_of_birth: dateOfBirthSchema,
   acceptTerms: z
@@ -35,6 +33,8 @@ export const registerSchema = z.object({
     .refine((val) => val === true, {
       message: 'Debes aceptar los Términos y Condiciones y la Política de Privacidad para registrarte',
     }),
+}).superRefine((data, ctx) => {
+  validateDocumentPair(data.tipo_documento, data.numero_documento, ctx);
 });
 
 export const forgotPasswordSchema = z.object({

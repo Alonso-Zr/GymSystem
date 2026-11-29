@@ -67,3 +67,50 @@ export const dateOfBirthSchema = z.string({ required_error: 'La fecha de nacimie
     return year >= 1900 && year <= new Date().getFullYear();
   }, { message: 'Ingrese una fecha de nacimiento válida' })
   .refine(isAdult, { message: 'El usuario debe ser mayor de edad (al menos 18 años)' });
+
+export const tipoDocumentoSchema = z.enum(['dni', 'carnet_extranjeria', 'pasaporte'], {
+  errorMap: () => ({ message: 'Tipo de documento inválido' }),
+});
+
+export const numeroDocumentoSchema = z
+  .string({ required_error: 'El número de documento es obligatorio' })
+  .trim()
+  .min(6, 'El número de documento debe tener al menos 6 caracteres')
+  .max(12, 'El número de documento no puede superar los 12 caracteres');
+
+export const validateDocumentPair = (tipoDocumento, numeroDocumento, ctx) => {
+  if (!numeroDocumento) return;
+  const doc = String(numeroDocumento).trim();
+
+  if (tipoDocumento === 'dni') {
+    if (!/^\d{8}$/.test(doc)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['numero_documento'],
+        message: 'El DNI debe tener exactamente 8 dígitos numéricos',
+      });
+    } else if (doc === '00000000') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['numero_documento'],
+        message: 'El número de DNI no es válido',
+      });
+    }
+  } else if (tipoDocumento === 'carnet_extranjeria') {
+    if (!/^\d{9,12}$/.test(doc)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['numero_documento'],
+        message: 'El carné de extranjería debe tener entre 9 y 12 dígitos numéricos',
+      });
+    }
+  } else if (tipoDocumento === 'pasaporte') {
+    if (!/^[a-zA-Z0-9]{6,12}$/.test(doc)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['numero_documento'],
+        message: 'El pasaporte debe tener entre 6 y 12 caracteres alfanuméricos',
+      });
+    }
+  }
+};

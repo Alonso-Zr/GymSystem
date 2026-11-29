@@ -47,7 +47,7 @@ const DEMO_USERS = [
     firstName: 'María',
     lastName: 'Gómez',
     tipoDocumento: 'carnet_extranjeria',
-    numeroDocumento: 'CE00123456',
+    numeroDocumento: '001234567',
     role: 'CLIENT',
     dateOfBirth: '1998-09-22',
   },

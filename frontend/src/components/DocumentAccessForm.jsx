@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { accessApi } from '../api';
-import { sanitizeDigitsOnly } from '../utils/validators';
+import { sanitizeDocumentNumber, validateDocumentNumber } from '../utils/validators';
 
 const DOC_TYPES = [
   { value: 'dni', label: 'DNI', placeholder: 'Ej: 70123456', maxLength: 8 },
@@ -15,21 +15,10 @@ export default function DocumentAccessForm({ mode = 'entry', onSuccess, onError 
 
   const currentDoc = DOC_TYPES.find((d) => d.value === tipoDocumento) || DOC_TYPES[0];
 
-  const isDocValid = () => {
-    const val = numeroDocumento.trim();
-    if (tipoDocumento === 'dni') return /^\d{8}$/.test(val);
-    if (tipoDocumento === 'carnet_extranjeria') return /^\d{9,12}$/.test(val);
-    if (tipoDocumento === 'pasaporte') return /^[a-zA-Z0-9]{6,12}$/.test(val);
-    return false;
-  };
+  const isDocValid = () => validateDocumentNumber(tipoDocumento, numeroDocumento) === '';
 
   const handleInputChange = (e) => {
-    const raw = e.target.value;
-    if (tipoDocumento === 'pasaporte') {
-      setNumeroDocumento(raw.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 12));
-    } else {
-      setNumeroDocumento(sanitizeDigitsOnly(raw, currentDoc.maxLength));
-    }
+    setNumeroDocumento(sanitizeDocumentNumber(tipoDocumento, e.target.value));
   };
 
   const handleSubmit = async (e) => {

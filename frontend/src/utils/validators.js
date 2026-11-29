@@ -177,3 +177,43 @@ export const sanitizeDigitsOnly = (value, maxLength = 8) => {
   const digits = value.replace(/\D/g, '');
   return maxLength ? digits.slice(0, maxLength) : digits;
 };
+
+/**
+ * Sanitiza número de documento según el tipo (dni, carnet_extranjeria, pasaporte).
+ */
+export const sanitizeDocumentNumber = (tipoDocumento, value) => {
+  if (!value) return '';
+  if (tipoDocumento === 'dni') {
+    return sanitizeDigitsOnly(value, 8);
+  }
+  if (tipoDocumento === 'carnet_extranjeria') {
+    return sanitizeDigitsOnly(value, 12);
+  }
+  return value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 12);
+};
+
+/**
+ * Valida número de documento según el tipo (RN-03).
+ */
+export const validateDocumentNumber = (tipoDocumento, numeroDocumento) => {
+  const doc = (numeroDocumento || '').trim();
+  if (!doc) {
+    return 'El número de documento es obligatorio';
+  }
+  if (tipoDocumento === 'dni') {
+    return validateDni(doc);
+  }
+  if (tipoDocumento === 'carnet_extranjeria') {
+    if (!/^\d{9,12}$/.test(doc)) {
+      return 'El carné de extranjería debe tener entre 9 y 12 dígitos numéricos';
+    }
+    return '';
+  }
+  if (tipoDocumento === 'pasaporte') {
+    if (!/^[a-zA-Z0-9]{6,12}$/.test(doc)) {
+      return 'El pasaporte debe tener entre 6 y 12 caracteres alfanuméricos';
+    }
+    return '';
+  }
+  return 'Tipo de documento inválido';
+};
