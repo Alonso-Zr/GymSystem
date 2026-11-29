@@ -1049,7 +1049,6 @@ export default function Membresias() {
                 <th>Método de Pago</th>
                 <th>Vigencia</th>
                 <th>Estado</th>
-                <th className="text-right">Acciones</th>
               </tr>
             </thead>
             <tbody>
@@ -1150,24 +1149,12 @@ export default function Membresias() {
                       {formatDate(membership.start_date)} - {formatDate(membership.end_date)}
                     </td>
                     <td>{getStatusBadge(membership.status)}</td>
-                    <td className="text-right">
-                      {membership.status === 'ACTIVE' && (
-                        <button
-                          type="button"
-                          className="btn-cancel-membership"
-                          onClick={() => setCancelTarget(membership)}
-                          title="Cancelar membresía activa"
-                        >
-                          Cancelar
-                        </button>
-                      )}
-                    </td>
                   </tr>
                 );
               })}
               {filteredMemberships.length === 0 && (
                 <tr>
-                  <td colSpan="8" className="empty-state">
+                  <td colSpan="7" className="empty-state">
                     No se encontraron membresías.
                   </td>
                 </tr>
