@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   frontend-build:
     name: Frontend Build
@@ -62,7 +66,9 @@ jobs:
         run: npm ci
 
       - name: Levantar Supabase local (Postgres + Auth)
-        run: npx supabase start
+        run: |
+          npx supabase stop --no-backup || true
+          npx supabase start -x studio,edge-runtime,logflare,vector,imgproxy,mailpit,realtime,storage-api,postgres-meta,supavisor
 
       - name: Cargar llaves locales de Supabase Auth
         run: |
@@ -83,7 +89,7 @@ jobs:
 
       - name: Detener Supabase
         if: always()
-        run: npx supabase stop
+        run: npx supabase stop --no-backup || true
 
   deploy:
     name: CD - Deploy (Render + Netlify)
