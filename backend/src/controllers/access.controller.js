@@ -1,6 +1,7 @@
 import {
   closeAllOpenAttendancesNow,
   closeExpiredAttendances,
+  getAttendanceHistorySummary,
   getLatestOpenTodayAttendanceByUser,
   getTodayAttendanceByUser,
   getTodayAttendanceStats,
@@ -727,10 +728,14 @@ export const getMyHistory = async (req, res) => {
   const limit = Number(query.limit) || 20;
   const offset = (page - 1) * limit;
 
-  const attendances = await listAttendancesByUser(req.user.id, { limit, offset });
+  const [attendances, summary] = await Promise.all([
+    listAttendancesByUser(req.user.id, { limit, offset }),
+    getAttendanceHistorySummary(req.user.id),
+  ]);
 
   return res.status(200).json({
     attendances,
+    summary,
     page,
     limit,
   });

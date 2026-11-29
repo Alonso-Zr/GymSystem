@@ -3,17 +3,23 @@ import { accessApi } from '../api';
 import '../styles/attendanceHistory.css';
 import Loader from './common/Loader';
 
-export default function ClientAttendanceHistory({ onOpenQrModal }) {
+const PAGE_SIZE = 25;
+
+export default function ClientAttendanceHistory() {
   const [attendances, setAttendances] = useState([]);
+  const [page, setPage] = useState(1);
+  const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  const fetchHistory = useCallback(async () => {
+  const fetchHistory = useCallback(async (requestedPage = 1) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await accessApi.getMyHistory({ page: 1, limit: 100 });
-      setAttendances(res?.attendances || []);
+      const res = await accessApi.getMyHistory({ page: requestedPage, limit: PAGE_SIZE });
+      setAttendances(res.attendances);
+      setSummary(res.summary);
+      setPage(res.page);
     } catch (err) {
       setError(err.message || 'No se pudo cargar el historial de asistencias');
     } finally {
@@ -29,11 +35,13 @@ export default function ClientAttendanceHistory({ onOpenQrModal }) {
     if (!dateString) return { date: '-', time: '-' };
     const dateObj = new Date(dateString);
     const dateStr = dateObj.toLocaleDateString('es-PE', {
+      timeZone: 'America/Lima',
       day: '2-digit',
       month: 'short',
       year: 'numeric',
     });
     const timeStr = dateObj.toLocaleTimeString('es-PE', {
+      timeZone: 'America/Lima',
       hour: '2-digit',
       minute: '2-digit',
       hour12: true,
@@ -41,18 +49,10 @@ export default function ClientAttendanceHistory({ onOpenQrModal }) {
     return { date: dateStr, time: timeStr };
   };
 
-  // Métricas rápidas
-  const totalVisits = attendances.length;
-  const lastAttendance = attendances[0];
-  const lastVisitFormatted = lastAttendance ? formatDateTime(lastAttendance.created_at) : null;
-
-  // Visitas este mes
-  const currentMonth = new Date().getMonth();
-  const currentYear = new Date().getFullYear();
-  const visitsThisMonth = attendances.filter((att) => {
-    const d = new Date(att.created_at);
-    return d.getMonth() === currentMonth && d.getFullYear() === currentYear;
-  }).length;
+  const totalVisits = summary?.totalVisits;
+  const visitsThisMonth = summary?.visitsThisMonth;
+  const lastVisitFormatted = summary?.lastVisitAt ? formatDateTime(summary.lastVisitAt) : null;
+  const totalPages = Math.ceil((totalVisits ?? 0) / PAGE_SIZE);
 
   return (
     <div className="attendance-history-container">
@@ -60,13 +60,13 @@ export default function ClientAttendanceHistory({ onOpenQrModal }) {
       <div className="attendance-stats-grid">
         <div className="attendance-stat-card">
           <span className="attendance-stat-label">Total de Asistencias</span>
-          <span className="attendance-stat-val primary">{totalVisits}</span>
+          <span className="attendance-stat-val primary">{totalVisits ?? "—"}</span>
           <span className="attendance-stat-sub">Entrenamientos registrados</span>
         </div>
 
         <div className="attendance-stat-card">
           <span className="attendance-stat-label">Visitas este mes</span>
-          <span className="attendance-stat-val">{visitsThisMonth}</span>
+          <span className="attendance-stat-val">{visitsThisMonth ?? "—"}</span>
           <span className="attendance-stat-sub">En el mes en curso</span>
         </div>
 
@@ -82,9 +82,9 @@ export default function ClientAttendanceHistory({ onOpenQrModal }) {
           ) : (
             <>
               <span className="attendance-stat-val" style={{ fontSize: '1.15rem', color: '#94a3b8' }}>
-                Sin registros
+                {summary ? "Sin registros" : "—"}
               </span>
-              <span className="attendance-stat-sub">Aún no has ingresado</span>
+              {summary && <span className="attendance-stat-sub">Aún no has ingresado</span>}
             </>
           )}
         </div>
@@ -97,7 +97,7 @@ export default function ClientAttendanceHistory({ onOpenQrModal }) {
           <button
             type="button"
             className="attendance-refresh-btn"
-            onClick={fetchHistory}
+            onClick={() => fetchHistory(1)}
             disabled={loading}
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14">
@@ -117,7 +117,7 @@ export default function ClientAttendanceHistory({ onOpenQrModal }) {
           <div style={{ padding: '24px', textAlign: 'center', color: '#dc2626' }}>
             {error}
           </div>
-        ) : attendances.length === 0 ? (
+        ) : totalVisits === 0 ? (
           <div className="attendance-empty-state">
             <div className="attendance-empty-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="26" height="26">
@@ -129,24 +129,8 @@ export default function ClientAttendanceHistory({ onOpenQrModal }) {
             </div>
             <h4 className="attendance-empty-title">Aún no registras asistencias</h4>
             <p className="attendance-empty-desc">
-              Cuando ingreses al gimnasio mediante tu código QR, documento o rostro, tus visitas quedarán guardadas aquí.
+              Cuando ingreses al gimnasio mediante tu documento o reconocimiento facial, tus visitas quedarán guardadas aquí.
             </p>
-            {onOpenQrModal && (
-              <button
-                type="button"
-                className="btn-primary"
-                onClick={onOpenQrModal}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16">
-                  <rect x="3" y="3" width="7" height="7"></rect>
-                  <rect x="14" y="3" width="7" height="7"></rect>
-                  <rect x="14" y="14" width="7" height="7"></rect>
-                  <rect x="3" y="14" width="7" height="7"></rect>
-                </svg>
-                <span>Generar mi Pase QR</span>
-              </button>
-            )}
           </div>
         ) : (
           <div className="attendance-table-wrap">
@@ -162,7 +146,11 @@ export default function ClientAttendanceHistory({ onOpenQrModal }) {
               <tbody>
                 {attendances.map((att) => {
                   const { date, time } = formatDateTime(att.created_at);
-                  const entryMethod = att.entry_method || 'qr';
+                  const entryMethod = ['acceso_manual', 'manual_dni', 'manual', 'dni'].includes(att.entry_method)
+                    ? 'acceso_manual'
+                    : ['facial', 'face', 'biometric'].includes(att.entry_method)
+                      ? 'facial'
+                      : null;
 
                   return (
                     <tr key={att.id}>
@@ -176,17 +164,9 @@ export default function ClientAttendanceHistory({ onOpenQrModal }) {
                         <strong>{att.plan_name || 'Plan General'}</strong>
                       </td>
                       <td>
-                        <span className={`method-badge ${entryMethod}`}>
-                          {entryMethod === 'qr' && (
-                            <>
-                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="12" height="12">
-                                <rect x="3" y="3" width="7" height="7"></rect>
-                                <rect x="14" y="3" width="7" height="7"></rect>
-                                <rect x="14" y="14" width="7" height="7"></rect>
-                                <rect x="3" y="14" width="7" height="7"></rect>
-                              </svg>
-                              <span>QR Dinámico</span>
-                            </>
+                        <span className={`method-badge ${entryMethod ?? ""}`}>
+                          {entryMethod === null && (
+                            <span>{att.entry_method === 'qr' ? 'Método anterior' : 'Sin especificar'}</span>
                           )}
                           {entryMethod === 'acceso_manual' && (
                             <>
@@ -219,6 +199,27 @@ export default function ClientAttendanceHistory({ onOpenQrModal }) {
               </tbody>
             </table>
           </div>
+        )}
+        {!error && totalPages > 1 && (
+          <nav className="attendance-pagination" aria-label="Paginación de asistencias">
+            <button
+              type="button"
+              className="attendance-refresh-btn"
+              disabled={loading || page <= 1}
+              onClick={() => fetchHistory(page - 1)}
+            >
+              Anterior
+            </button>
+            <span aria-live="polite">Página {page} de {totalPages}</span>
+            <button
+              type="button"
+              className="attendance-refresh-btn"
+              disabled={loading || page >= totalPages}
+              onClick={() => fetchHistory(page + 1)}
+            >
+              Siguiente
+            </button>
+          </nav>
         )}
       </div>
     </div>

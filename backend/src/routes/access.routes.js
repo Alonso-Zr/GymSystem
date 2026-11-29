@@ -20,7 +20,13 @@ const router = Router();
 router.get('/my-qr', requireAuth, getMyQr);
 
 // Cliente: consultar su propio historial de asistencias
-router.get('/my-history', requireAuth, validate(accessHistoryQuerySchema, 'query'), getMyHistory);
+router.get(
+  '/my-history',
+  requireAuth,
+  requireRole(ROLES.CLIENT),
+  validate(accessHistoryQuerySchema, 'query'),
+  getMyHistory
+);
 
 // Personal de recepción / Administración: registrar el rostro de un cliente
 router.post(
