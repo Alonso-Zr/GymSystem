@@ -61,11 +61,6 @@ jobs:
       - name: Instalar dependencias del backend
         run: npm ci
 
-      - name: Configurar Supabase CLI
-        uses: supabase/setup-cli@v1
-        with:
-          version: latest
-
       - name: Levantar Supabase local (Postgres + Auth)
         run: npx supabase start
 
