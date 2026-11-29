@@ -173,15 +173,51 @@ export default function Reclamos() {
       </div>
 
       {selected && (
-        <div className="modal-overlay" onClick={() => !submitting && setSelected(null)}>
-          <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '580px' }}>
-            <div className="modal-header">
-              <h3>{selected.type} · {selected.code}</h3>
-              <button type="button" className="modal-close" onClick={() => !submitting && setSelected(null)}>
+        <div
+          onClick={() => !submitting && setSelected(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px',
+            zIndex: 1000,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: '#ffffff',
+              borderRadius: '14px',
+              width: '100%',
+              maxWidth: '580px',
+              maxHeight: '90vh',
+              overflowY: 'auto',
+              padding: '24px',
+              boxShadow: '0 20px 40px rgba(15, 23, 42, 0.25)',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', borderBottom: '1px solid #e2e8f0', paddingBottom: '12px' }}>
+              <h3 style={{ margin: 0, fontSize: '1.1rem', color: '#0f172a' }}>{selected.type} · {selected.code}</h3>
+              <button
+                type="button"
+                onClick={() => !submitting && setSelected(null)}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  fontSize: '1.5rem',
+                  lineHeight: 1,
+                  color: '#64748b',
+                  cursor: 'pointer',
+                  padding: '4px',
+                }}
+              >
                 ×
               </button>
             </div>
-            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div style={{ fontSize: '0.9rem', color: '#334155', lineHeight: 1.5 }}>
                 <p style={{ margin: '0 0 4px' }}><strong>Consumidor:</strong> {selected.name} (Doc: {selected.dni})</p>
                 <p style={{ margin: '0 0 4px' }}><strong>Correo:</strong> {selected.email}{selected.phone ? ` · Tel: ${selected.phone}` : ''}</p>
