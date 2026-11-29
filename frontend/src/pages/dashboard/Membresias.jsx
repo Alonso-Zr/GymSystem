@@ -9,7 +9,6 @@ import { invoicesApi } from '../../api/invoicesApi';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import Loader from '../../components/common/Loader';
 import ClientQrModal from '../../components/ClientQrModal';
-import ClientAttendanceHistory from '../../components/ClientAttendanceHistory';
 import PaymentSuccessModal from '../../components/PaymentSuccessModal';
 import { useAuth } from '../../context/AuthContext';
 import '../../styles/memberships.css';
@@ -359,13 +358,6 @@ export default function Membresias() {
           </button>
           <button
             type="button"
-            className={`client-tab-btn ${activeTab === 'attendances' ? 'active' : ''}`}
-            onClick={() => setActiveTab('attendances')}
-          >
-            Mis Asistencias
-          </button>
-          <button
-            type="button"
             className={`client-tab-btn ${activeTab === 'explore' ? 'active' : ''}`}
             onClick={() => setActiveTab('explore')}
           >
@@ -615,8 +607,6 @@ export default function Membresias() {
               </div>
             </div>
           </div>
-        ) : activeTab === 'attendances' ? (
-          <ClientAttendanceHistory onOpenQrModal={() => setShowQrModal(true)} />
         ) : (
           /* Pestaña: Explorar Planes */
           <div className="client-explore-plans">

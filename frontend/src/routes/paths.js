@@ -22,4 +22,5 @@ export const PATHS = {
   COMPLAINTS: '/libro-de-reclamaciones',
   TRAINER_SCANNER: '/escaner-qr',
   SETTINGS: '/configuracion',
+  ATTENDANCES: '/mis-asistencias',
 };

@@ -37,10 +37,13 @@ export const getUserById = async (req, res) => {
 export const createUser = async (req, res) => {
   const { email, password, first_name, last_name, tipo_documento, numero_documento, phone, date_of_birth } = req.body;
 
-  // Receptionists can only create clients; managers choose (default CLIENT)
+  // Receptionists can only create clients; managers cannot create clients (only receptionists)
   const role = req.body.role ?? ROLES.CLIENT;
   if (req.user.role !== ROLES.MANAGER && role !== ROLES.CLIENT) {
     return res.status(403).json({ error: 'Solo los gerentes pueden crear usuarios con este rol' });
+  }
+  if (req.user.role === ROLES.MANAGER && role === ROLES.CLIENT) {
+    return res.status(403).json({ error: 'Solo la recepcionista puede registrar nuevos clientes' });
   }
 
   const cleanEmail = email.trim().toLowerCase();

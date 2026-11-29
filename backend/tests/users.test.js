@@ -119,7 +119,7 @@ describe('Users Endpoints (/api/users)', () => {
       }
     });
 
-    it('Permite al MANAGER crear un usuario con rol CLIENT (201)', async () => {
+    it('Rechaza con 403 si el MANAGER intenta crear un usuario con rol CLIENT (solo recepcionista)', async () => {
       const uniqueDni = String(Math.floor(10000000 + Math.random() * 90000000));
       const email = `client_admin_${Date.now()}@starkfit.com`;
 
@@ -135,14 +135,8 @@ describe('Users Endpoints (/api/users)', () => {
         role: 'CLIENT',
       });
 
-      expect(res.status).toBe(201);
-      expect(res.body.user).toBeDefined();
-      expect(res.body.user.email).toBe(email);
-      expect(res.body.user.role).toBe('CLIENT');
-
-      if (res.body.user?.id) {
-        createdTestUserIds.push(res.body.user.id);
-      }
+      expect(res.status).toBe(403);
+      expect(res.body.error).toMatch(/recepcionista/i);
     });
   });
 
