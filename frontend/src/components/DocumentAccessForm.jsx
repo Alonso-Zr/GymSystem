@@ -84,7 +84,7 @@ export default function DocumentAccessForm({ mode = 'entry', onSuccess, onError 
                 setTipoDocumento(doc.value);
                 setNumeroDocumento('');
               }}
-              className={tipoDocumento === doc.value ? 'btn-primary' : 'btn-secondary'}
+              className={`access-mode-btn ${tipoDocumento === doc.value ? 'active' : ''}`}
               style={{ flex: '1 1 auto', padding: '8px 12px', fontSize: '0.85rem' }}
             >
               {doc.label}

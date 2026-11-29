@@ -381,7 +381,7 @@ export default function AccessScanner() {
           <div style={{ display: 'flex', justifyContent: 'center', gap: '8px', marginBottom: '1.5rem', flexWrap: 'wrap' }}>
             <button
               type="button"
-              className={inputMethod === 'facial' ? 'btn-primary' : 'btn-secondary'}
+              className={`access-mode-btn ${inputMethod === 'facial' ? 'active' : ''}`}
               onClick={() => {
                 setInputMethod('facial');
                 resetScannerState();
@@ -391,7 +391,7 @@ export default function AccessScanner() {
             </button>
             <button
               type="button"
-              className={inputMethod === 'document' ? 'btn-primary' : 'btn-secondary'}
+              className={`access-mode-btn ${inputMethod === 'document' ? 'active' : ''}`}
               onClick={() => {
                 setInputMethod('document');
                 isScanningRef.current = false;
@@ -413,7 +413,7 @@ export default function AccessScanner() {
             <DocumentAccessForm
               mode="entry"
               onSuccess={handleDocumentSuccess}
-              onError={triggerAccessDenied}
+              onError={triggerErrorState}
             />
           )}
 
