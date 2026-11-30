@@ -89,8 +89,11 @@ describe('HU-029 · Cobro en efectivo en recepción', () => {
     });
   });
 
-  it.each(['MANAGER', 'RECEPTIONIST'])('%s registra un pago vinculado a la membresía', async (role) => {
-    const res = await charge(role);
+  it('RECEPTIONIST registra un pago vinculado a la membresía y MANAGER recibe 403', async () => {
+    const forbidden = await charge('MANAGER');
+    expect(forbidden.status).toBe(403);
+
+    const res = await charge('RECEPTIONIST');
     expect(res.status).toBe(201);
     expect(res.body.payment.membership_id).toBe(res.body.membership.id);
     expect(res.body.membership.status).toBe('ACTIVE');
@@ -98,12 +101,12 @@ describe('HU-029 · Cobro en efectivo en recepción', () => {
       expect.objectContaining({ userId: client.id, planId: plan.id, durationDays: 30 }),
     );
     expect(recordedPayments).toEqual([
-      expect.objectContaining({ amount: 60, currencyId: 'PEN', registeredBy: role }),
+      expect.objectContaining({ amount: 60, currencyId: 'PEN', registeredBy: 'RECEPTIONIST' }),
     ]);
   });
 
   it('rechaza un segundo cobro con membresía activa', async () => {
-    expect((await charge('MANAGER')).status).toBe(201);
+    expect((await charge('RECEPTIONIST')).status).toBe(201);
     expect((await charge('RECEPTIONIST')).status).toBe(409);
     expect(memberships).toHaveLength(1);
     expect(recordedPayments).toHaveLength(1);
@@ -148,7 +151,7 @@ describe('HU-029 · Cobro en efectivo en recepción', () => {
       return null;
     });
 
-    const results = await Promise.all([charge('MANAGER'), charge('RECEPTIONIST')]);
+    const results = await Promise.all([charge('RECEPTIONIST'), charge('RECEPTIONIST')]);
     expect(results.map(({ status }) => status).sort()).toEqual([201, 409]);
     expect(dependencies.insertMembership).toHaveBeenCalledTimes(2);
     expect(memberships).toHaveLength(1);

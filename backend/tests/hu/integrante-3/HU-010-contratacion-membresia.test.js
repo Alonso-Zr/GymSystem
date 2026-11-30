@@ -11,6 +11,7 @@ import {
 
 describe('HU-010 - Contratación de membresía (CP-01 a CP-10)', () => {
   let manager;
+  let receptionist;
   let client;
   const createdPlanIds = [];
 
@@ -32,6 +33,24 @@ describe('HU-010 - Contratación de membresía (CP-01 a CP-10)', () => {
 
   beforeAll(async () => {
     manager = await getManagerAuth();
+    const recepEmail = `recep_hu010_${Date.now()}@gymtest.com`;
+    const recepPass = 'TestPassword123!';
+    const recepDni = String(Math.floor(10000000 + Math.random() * 90000000));
+    const recepCreate = await api.post('/api/users').set(manager.headers).send({
+      email: recepEmail,
+      password: recepPass,
+      first_name: 'Recep',
+      last_name: 'Prueba',
+      tipo_documento: 'dni',
+      numero_documento: recepDni,
+      date_of_birth: '1995-05-10',
+      role: 'RECEPTIONIST',
+    });
+    const recepLogin = await api.post('/api/auth/login').send({ email: recepEmail, password: recepPass });
+    receptionist = {
+      user: recepCreate.body.user,
+      headers: { Authorization: `Bearer ${recepLogin.body.access_token}` },
+    };
     client = await createTestClientUser();
   });
 
@@ -52,6 +71,7 @@ describe('HU-010 - Contratación de membresía (CP-01 a CP-10)', () => {
       await pool.query('DELETE FROM memberships WHERE plan_id = $1', [planId]);
       await pool.query('DELETE FROM plans WHERE id = $1', [planId]);
     }
+    await deleteTestUser(receptionist?.user?.id);
     await deleteTestUser(client?.user?.id);
     await closeDb();
   });
@@ -113,7 +133,7 @@ describe('HU-010 - Contratación de membresía (CP-01 a CP-10)', () => {
     expect(Number(res.body.invoice.total_venta)).toBe(118);
   });
 
-  it('CP-03: Personal autorizado registra cobro presencial en efectivo y activa membresía (201)', async () => {
+  it('CP-03: Recepcionista registra cobro presencial en efectivo y activa membresía (201)', async () => {
     const plan = await createPlan({ price: 90, duration_days: 30 });
     const payload = {
       client_id: client.user.id,
@@ -124,7 +144,7 @@ describe('HU-010 - Contratación de membresía (CP-01 a CP-10)', () => {
 
     const res = await api
       .post('/api/payments/cash-charge')
-      .set(manager.headers)
+      .set(receptionist.headers)
       .send(payload);
 
     expect(res.status).toBe(201);
@@ -157,13 +177,13 @@ describe('HU-010 - Contratación de membresía (CP-01 a CP-10)', () => {
 
     const first = await api
       .post('/api/payments/cash-charge')
-      .set(manager.headers)
+      .set(receptionist.headers)
       .send({ client_id: client.user.id, plan_id: plan.id });
     expect(first.status).toBe(201);
 
     const secondCash = await api
       .post('/api/payments/cash-charge')
-      .set(manager.headers)
+      .set(receptionist.headers)
       .send({ client_id: client.user.id, plan_id: plan.id });
     expect(secondCash.status).toBe(409);
 
@@ -209,7 +229,7 @@ describe('HU-010 - Contratación de membresía (CP-01 a CP-10)', () => {
 
     const inactiveCash = await api
       .post('/api/payments/cash-charge')
-      .set(manager.headers)
+      .set(receptionist.headers)
       .send({ client_id: client.user.id, plan_id: inactivePlan.id });
     expect(inactiveCash.status).toBe(404);
 
@@ -225,7 +245,7 @@ describe('HU-010 - Contratación de membresía (CP-01 a CP-10)', () => {
 
     const missingClient = await api
       .post('/api/payments/cash-charge')
-      .set(manager.headers)
+      .set(receptionist.headers)
       .send({ client_id: 'USR-NO-EXISTE', plan_id: plan.id });
     expect(missingClient.status).toBe(404);
 
@@ -233,7 +253,7 @@ describe('HU-010 - Contratación de membresía (CP-01 a CP-10)', () => {
 
     const disabledClient = await api
       .post('/api/payments/cash-charge')
-      .set(manager.headers)
+      .set(receptionist.headers)
       .send({ client_id: client.user.id, plan_id: plan.id });
     expect(disabledClient.status).toBe(400);
   });
@@ -247,12 +267,12 @@ describe('HU-010 - Contratación de membresía (CP-01 a CP-10)', () => {
 
     const badCash = await api
       .post('/api/payments/cash-charge')
-      .set(manager.headers)
+      .set(receptionist.headers)
       .send({ client_id: client.user.id });
     expect(badCash.status).toBe(400);
   });
 
-  it('CP-10: Rechaza acceso sin autenticación (401) y prohíbe a CLIENT usar cash-charge (403)', async () => {
+  it('CP-10: Rechaza acceso sin autenticación (401) y prohíbe a CLIENT y MANAGER usar cash-charge (403)', async () => {
     const unauthOrder = await api.post('/api/payments/create-order').send({ plan_id: 'PLN-TEST' });
     expect(unauthOrder.status).toBe(401);
 
@@ -267,5 +287,11 @@ describe('HU-010 - Contratación de membresía (CP-01 a CP-10)', () => {
       .set(client.headers)
       .send({ client_id: client.user.id, plan_id: 'PLN-TEST' });
     expect(clientCash.status).toBe(403);
+
+    const managerCash = await api
+      .post('/api/payments/cash-charge')
+      .set(manager.headers)
+      .send({ client_id: client.user.id, plan_id: 'PLN-TEST' });
+    expect(managerCash.status).toBe(403);
   });
 });
