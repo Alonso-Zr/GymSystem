@@ -213,3 +213,112 @@
   pointer-events: none;
   box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.22);
 }
+
+/* Tarjeta de éxito de registro / actualización facial */
+.access-success-card-bottom {
+  margin-top: 1.5rem;
+  background: #f0f9ff;
+  border: 1px solid #bae6fd;
+  border-radius: 12px;
+  padding: 1.5rem;
+  text-align: left;
+  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+  animation: fadeInDown 0.3s ease-in-out;
+}
+
+.success-header-row {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+  border-bottom: 1px solid #e0f2fe;
+  padding-bottom: 1rem;
+}
+
+.success-icon-badge {
+  background: #0284c7;
+  color: #ffffff;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.25rem;
+  font-weight: bold;
+  flex-shrink: 0;
+}
+
+.success-title-group h3 {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 800;
+  color: #0369a1;
+  letter-spacing: 0.025em;
+}
+
+.success-title-group p {
+  margin: 0.2rem 0 0 0;
+  font-size: 0.85rem;
+  color: #0284c7;
+}
+
+.success-details-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  background: #ffffff;
+  padding: 1rem;
+  border-radius: 8px;
+  border: 1px solid #e0f2fe;
+  margin-bottom: 1.25rem;
+}
+
+.detail-item {
+  display: flex;
+  flex-direction: column;
+}
+
+.detail-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  margin-bottom: 0.15rem;
+}
+
+.detail-value {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.success-footer-action {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.next-client-btn {
+  background: #0f172a !important;
+  color: #ffffff !important;
+  border: none;
+  padding: 0.6rem 1.5rem !important;
+  border-radius: 8px !important;
+  font-weight: 600 !important;
+  cursor: pointer;
+}
+
+.next-client-btn:hover {
+  background: #1e293b !important;
+}
+
+@keyframes fadeInDown {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

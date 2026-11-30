@@ -40,14 +40,22 @@ router.get('/', requireAuth, requireRole(ROLES.MANAGER, ROLES.RECEPTIONIST), get
 router.post('/', requireAuth, requireRole(ROLES.MANAGER, ROLES.RECEPTIONIST), validate(createUserSchema), createUser);
 router.get('/search', requireAuth, requireRole(ROLES.MANAGER, ROLES.RECEPTIONIST), searchUsersForManualAccess);
 
-// RUTA: Obtener clientes pendientes de registro facial
+// RUTA: Obtener clientes pendientes de registro facial (solo con membresía activa)
 router.get('/pending-face', requireAuth, requireRole(ROLES.MANAGER, ROLES.RECEPTIONIST), async (req, res) => {
   try {
     const { rows: pendingClients } = await pool.query(
       `SELECT u.id, u.first_name, u.last_name, u.tipo_documento, u.numero_documento, u.phone
        FROM users u
        LEFT JOIN client_facials cf ON cf.user_id = u.id
-       WHERE u.role = 'CLIENT' AND cf.user_id IS NULL
+       WHERE u.role = 'CLIENT'
+         AND cf.user_id IS NULL
+         AND EXISTS (
+           SELECT 1
+           FROM memberships m
+           WHERE m.user_id = u.id
+             AND m.status = 'ACTIVE'
+             AND m.end_date >= (now() AT TIME ZONE 'America/Lima')::date
+         )
        ORDER BY u.created_at DESC`
     );
 
@@ -58,7 +66,7 @@ router.get('/pending-face', requireAuth, requireRole(ROLES.MANAGER, ROLES.RECEPT
   }
 });
 
-// Obtener clientes que ya tienen registro facial (para actualización)
+// Obtener clientes que ya tienen registro facial (para actualización, solo con membresía activa)
 router.get('/registered-face', requireAuth, requireRole(ROLES.MANAGER, ROLES.RECEPTIONIST), async (req, res) => {
   try {
     const { rows: registeredClients } = await pool.query(
@@ -66,6 +74,13 @@ router.get('/registered-face', requireAuth, requireRole(ROLES.MANAGER, ROLES.REC
        FROM users u
        JOIN client_facials cf ON cf.user_id = u.id
        WHERE u.role = 'CLIENT'
+         AND EXISTS (
+           SELECT 1
+           FROM memberships m
+           WHERE m.user_id = u.id
+             AND m.status = 'ACTIVE'
+             AND m.end_date >= (now() AT TIME ZONE 'America/Lima')::date
+         )
        ORDER BY cf.updated_at DESC`
     );
 

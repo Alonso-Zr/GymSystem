@@ -298,7 +298,7 @@ export const updateClass = async (req, res) => {
     const futureCount = await countFutureEnrollments(existing.id);
     if (futureCount > 0) {
       return res.status(409).json({
-        error: 'No se puede pausar una clase que ya tiene participantes inscritos en sesiones próximas',
+        error: 'No se puede desactivar una clase que ya tiene participantes inscritos en sesiones próximas',
       });
     }
   }
