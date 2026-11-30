@@ -294,6 +294,15 @@ export const updateClass = async (req, res) => {
   }
   const targetEstado = estado || existing.estado || 'activa';
 
+  if (targetEstado === 'inactiva' && existing.estado !== 'inactiva') {
+    const futureCount = await countFutureEnrollments(existing.id);
+    if (futureCount > 0) {
+      return res.status(409).json({
+        error: 'No se puede pausar una clase que ya tiene participantes inscritos en sesiones próximas',
+      });
+    }
+  }
+
   if (targetEstado === 'activa') {
     const conflicts = await findScheduleConflicts({
       entrenadorId: entrenador_id,

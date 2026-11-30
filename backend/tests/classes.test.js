@@ -353,5 +353,54 @@ describe('Classes & Trainer Management API (/api/classes)', () => {
         .set(manager.headers);
       expect(deleteRes.status).toBe(204);
     });
+
+    it('rechaza con 409 pausar una clase (estado = inactiva) cuando tiene clientes inscritos', async () => {
+      const pauseFailRes = await api
+        .put(`/api/classes/${basicClassId}`)
+        .set(manager.headers)
+        .send({
+          nombre_clase: 'Clase Básica Pausar',
+          entrenador_id: trainerUser.user.id,
+          sala: 'Sala 4',
+          dia_semana: 4,
+          hora_inicio: '17:00',
+          hora_fin: '18:00',
+          cupo_maximo: 15,
+          estado: 'inactiva',
+        });
+
+      expect(pauseFailRes.status).toBe(409);
+      expect(pauseFailRes.body.error).toMatch(/participantes inscritos/i);
+    });
+
+    it('permite pausar una clase sin inscritos y bloquea nuevas inscripciones (400)', async () => {
+      const unenrollRes = await api
+        .delete(`/api/classes/${basicClassId}/enroll`)
+        .set(clientUser.headers);
+      expect(unenrollRes.status).toBe(200);
+
+      const pauseOkRes = await api
+        .put(`/api/classes/${basicClassId}`)
+        .set(manager.headers)
+        .send({
+          nombre_clase: 'Clase Básica Pausar',
+          entrenador_id: trainerUser.user.id,
+          sala: 'Sala 4',
+          dia_semana: 4,
+          hora_inicio: '17:00',
+          hora_fin: '18:00',
+          cupo_maximo: 15,
+          estado: 'inactiva',
+        });
+
+      expect(pauseOkRes.status).toBe(200);
+      expect(pauseOkRes.body.class.estado).toBe('inactiva');
+
+      const enrollPausedRes = await api
+        .post(`/api/classes/${basicClassId}/enroll`)
+        .set(clientUser.headers);
+      expect(enrollPausedRes.status).toBe(400);
+      expect(enrollPausedRes.body.error).toMatch(/pausada o inactiva/i);
+    });
   });
 });
