@@ -152,7 +152,7 @@ export default function Inicio() {
                 <button
                   type="button"
                   className="btn-secondary"
-                  onClick={() => navigate(`${PATHS.MEMBERSHIPS}?tab=attendances`)}
+                  onClick={() => navigate(PATHS.ATTENDANCES)}
                   style={{ marginTop: '16px', width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
                 >
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16">
