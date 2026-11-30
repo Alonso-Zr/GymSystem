@@ -196,4 +196,30 @@ describe('Gym Settings & Onboarding API (/api/settings)', () => {
       });
     expect(reduceConflictRes.status).toBe(409);
   });
+
+  it('Rechaza con 400 si el horario de atención dura menos de 4 horas', async () => {
+    const shortRes = await api
+      .put('/api/settings')
+      .set(manager.headers)
+      .send({
+        maxCapacity: 60,
+        totalRooms: 3,
+        openingTime: '10:00',
+        closingTime: '10:01',
+      });
+    expect(shortRes.status).toBe(400);
+    expect(shortRes.body.error).toMatch(/4 horas/i);
+
+    const underFourRes = await api
+      .put('/api/settings')
+      .set(manager.headers)
+      .send({
+        maxCapacity: 60,
+        totalRooms: 3,
+        openingTime: '10:00',
+        closingTime: '13:59',
+      });
+    expect(underFourRes.status).toBe(400);
+    expect(underFourRes.body.error).toMatch(/4 horas/i);
+  });
 });

@@ -7,7 +7,7 @@ import Loader from '../../components/common/Loader';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import '../../styles/acceso.css';
 
-const humanConfig = {
+const baseHumanConfig = {
   backend: 'webgl',
   modelBasePath: '/models',
   face: {
@@ -18,7 +18,6 @@ const humanConfig = {
   body: { enabled: false },
   hand: { enabled: false },
 };
-const human = new Human(humanConfig);
 
 // En acceso priorizamos fluidez y tolerancia moderada frente a registro
 const REQUIRED_STABLE_FRAMES = 2;
@@ -133,17 +132,32 @@ export default function AccessScanner() {
     let stream = null;
     let interval = null;
     let isMounted = true;
+    let humanInstance = new Human(baseHumanConfig);
+    let isReinitializingEngine = false;
 
     isScanningRef.current = true;
     isDetectingRef.current = false;
     stableSamplesRef.current = [];
 
+    const setupEngine = async (forceWasm = false) => {
+      const cfg = forceWasm ? { ...baseHumanConfig, backend: 'wasm' } : baseHumanConfig;
+      humanInstance = new Human(cfg);
+      await humanInstance.load();
+      if (!isMounted) return;
+      await humanInstance.warmup();
+    };
+
     const initCamera = async () => {
       try {
         setScanStatus('Cargando modelos de IA y optimizando GPU...');
-        await human.load();
-        if (!isMounted) return;
-        await human.warmup();
+        try {
+          await setupEngine(false);
+        } catch (gpuErr) {
+          console.warn('[AccessScanner] Falló WebGL al iniciar, cambiando a WASM:', gpuErr);
+          if (!isMounted) return;
+          setScanStatus('Optimizando motor de IA en modo compatible...');
+          await setupEngine(true);
+        }
         if (!isMounted) return;
 
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -177,7 +191,7 @@ export default function AccessScanner() {
 
         interval = setInterval(async () => {
           const el = videoRef.current;
-          if (!isMounted || !isScanningRef.current || isDetectingRef.current || !el) {
+          if (!isMounted || !isScanningRef.current || isDetectingRef.current || isReinitializingEngine || !el) {
             return;
           }
 
@@ -197,7 +211,7 @@ export default function AccessScanner() {
           try {
             const vw = el.videoWidth || 640;
             const vh = el.videoHeight || 480;
-            const result = await human.detect(el);
+            const result = await humanInstance.detect(el);
 
             if (!isMounted || !isScanningRef.current) return;
 
@@ -235,6 +249,27 @@ export default function AccessScanner() {
 
             await checkFaceAccess(best.embedding);
           } catch (err) {
+            const msg = String(err?.message || '');
+            if (msg.includes('fenceSync') || msg.toLowerCase().includes('webgl')) {
+              console.warn('[AccessScanner] Contexto WebGL perdido, reiniciando motor en WASM...');
+              stableSamplesRef.current = [];
+              isReinitializingEngine = true;
+              if (isMounted) {
+                setScanStatus('Reiniciando motor gráfico...');
+              }
+              try {
+                await setupEngine(true);
+                if (isMounted) {
+                  setScanStatus('Escaneando rostros...');
+                }
+              } catch (reinitErr) {
+                console.error('[AccessScanner] Error al reiniciar motor:', reinitErr);
+              } finally {
+                isReinitializingEngine = false;
+              }
+              return;
+            }
+
             console.error('[AccessScanner] Error en detección de acceso:', err);
             if (isMounted) {
               setScanStatus(`Error en detección: ${err?.message || 'revisa la consola'}`);

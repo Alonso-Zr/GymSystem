@@ -173,6 +173,10 @@ export const changeEmail = async (req, res) => {
     return res.status(403).json({ error: 'No tienes permisos para realizar esta acción' });
   }
 
+  if (target.role === ROLES.CLIENT && req.user.id !== target.id) {
+    return res.status(403).json({ error: 'Solo el propio cliente puede modificar su correo electrónico' });
+  }
+
   const { email, current_password } = req.body;
   const cleanEmail = email.trim().toLowerCase();
 
@@ -240,6 +244,10 @@ export const changePassword = async (req, res) => {
 
   if (!canManageUser(req.user, target)) {
     return res.status(403).json({ error: 'No tienes permisos para realizar esta acción' });
+  }
+
+  if (target.role === ROLES.CLIENT && req.user.id !== target.id) {
+    return res.status(403).json({ error: 'Solo el propio cliente puede modificar su contraseña' });
   }
 
   const { new_password, current_password } = req.body;

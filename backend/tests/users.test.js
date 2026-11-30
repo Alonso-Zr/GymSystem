@@ -150,10 +150,47 @@ describe('Users Endpoints (/api/users)', () => {
       expect(res.status).toBe(400);
     });
 
-    it('Permite al MANAGER actualizar datos personales (nombre, teléfono y fecha de nacimiento) (200)', async () => {
-      const res = await api
+    it('Rechaza con 403 si el MANAGER intenta editar datos personales o rol de un CLIENT', async () => {
+      const resData = await api
         .patch(`/api/users/${clientUser.user.id}`)
         .set(managerHeaders)
+        .send({
+          first_name: 'NombreActualizado',
+          last_name: 'ApellidoActualizado',
+          phone: '912345678',
+          date_of_birth: '1996-03-22',
+        });
+      expect(resData.status).toBe(403);
+
+      const resRole = await api
+        .patch(`/api/users/${clientUser.user.id}`)
+        .set(managerHeaders)
+        .send({
+          role: 'RECEPTIONIST',
+        });
+      expect(resRole.status).toBe(403);
+
+      const resEmail = await api
+        .patch(`/api/users/${clientUser.user.id}/email`)
+        .set(managerHeaders)
+        .send({
+          email: `blocked_${Date.now()}@starkfit.com`,
+        });
+      expect(resEmail.status).toBe(403);
+
+      const resPassword = await api
+        .patch(`/api/users/${clientUser.user.id}/password`)
+        .set(managerHeaders)
+        .send({
+          new_password: 'NewPassword123!',
+        });
+      expect(resPassword.status).toBe(403);
+    });
+
+    it('Permite al propio CLIENT actualizar sus datos personales (200)', async () => {
+      const res = await api
+        .patch(`/api/users/${clientUser.user.id}`)
+        .set(clientHeaders)
         .send({
           first_name: 'NombreActualizado',
           last_name: 'ApellidoActualizado',
@@ -168,22 +205,30 @@ describe('Users Endpoints (/api/users)', () => {
       expect(res.body.user.date_of_birth).toMatch(/1996-03-22/);
     });
 
-    it('Permite al MANAGER actualizar el rol de otro usuario (200)', async () => {
+    it('Permite al MANAGER actualizar el rol de personal (RECEPTIONIST <-> TRAINER) (200)', async () => {
+      const email = `staff_role_${Date.now()}@starkfit.com`;
+      const created = await api.post('/api/users').set(managerHeaders).send({
+        email,
+        password: 'Password123!',
+        first_name: 'StaffRole',
+        last_name: 'Test',
+        tipo_documento: 'dni',
+        numero_documento: String(Math.floor(10000000 + Math.random() * 89999999)),
+        phone: '987654321',
+        date_of_birth: '1995-01-10',
+        role: 'RECEPTIONIST',
+      });
+      expect(created.status).toBe(201);
+      const staffId = created.body.user.id;
+      createdTestUserIds.push(staffId);
+
       const res = await api
-        .patch(`/api/users/${clientUser.user.id}`)
+        .patch(`/api/users/${staffId}`)
         .set(managerHeaders)
-        .send({
-          role: 'RECEPTIONIST',
-        });
+        .send({ role: 'TRAINER' });
 
       expect(res.status).toBe(200);
-      expect(res.body.user.role).toBe('RECEPTIONIST');
-
-      // Revertir a CLIENT
-      await api
-        .patch(`/api/users/${clientUser.user.id}`)
-        .set(managerHeaders)
-        .send({ role: 'CLIENT' });
+      expect(res.body.user.role).toBe('TRAINER');
     });
 
     it('Permite al MANAGER suspender/desactivar y luego reactivar una cuenta (is_active)', async () => {
@@ -243,15 +288,23 @@ describe('Users Endpoints (/api/users)', () => {
       expect(resActive.status).toBe(403);
     });
 
-    it('Rechaza actualizar el documento si ya pertenece a otro usuario (409)', async () => {
-      // El documento de clientUser ya existe, intentamos asignárselo a otro usuario
-      const otherUser = await createTestClientUser();
-      if (otherUser?.user?.id) {
-        createdTestUserIds.push(otherUser.user.id);
-      }
+    it('Rechaza actualizar el documento de un miembro del personal si ya pertenece a otro usuario (409)', async () => {
+      const staffRes = await api.post('/api/users').set(managerHeaders).send({
+        email: `staff_doc_${Date.now()}@starkfit.com`,
+        password: 'Password123!',
+        first_name: 'StaffDoc',
+        last_name: 'Test',
+        tipo_documento: 'dni',
+        numero_documento: String(Math.floor(10000000 + Math.random() * 89999999)),
+        phone: '987654321',
+        date_of_birth: '1994-05-15',
+        role: 'RECEPTIONIST',
+      });
+      expect(staffRes.status).toBe(201);
+      createdTestUserIds.push(staffRes.body.user.id);
 
       const res = await api
-        .patch(`/api/users/${otherUser.user.id}`)
+        .patch(`/api/users/${staffRes.body.user.id}`)
         .set(managerHeaders)
         .send({
           numero_documento: clientUser.numero_documento,

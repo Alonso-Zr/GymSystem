@@ -7,7 +7,6 @@ import CashPaymentModal from '../../components/CashPaymentModal';
 import PaymentSuccessModal from '../../components/PaymentSuccessModal';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import UserDetailsModal from '../../components/UserDetailsModal';
-import UserEditModal from '../../components/UserEditModal';
 import UserModal from '../../components/UserModal';
 import { useAuth } from '../../context/AuthContext';
 import '../../styles/clientes.css';
@@ -20,7 +19,6 @@ export default function Clientes() {
   const [searchQuery, setSearchQuery] = useState('');
   const [membershipFilter, setMembershipFilter] = useState('ALL'); // ALL | WITH_MEMBERSHIP | WITHOUT_MEMBERSHIP
   const [selectedClient, setSelectedClient] = useState(null);
-  const [editingClient, setEditingClient] = useState(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [showCashModal, setShowCashModal] = useState(false);
   const [cashPreselectedClientId, setCashPreselectedClientId] = useState(null);
@@ -59,15 +57,6 @@ export default function Clientes() {
 
   const handleClientCreated = (newClient) => {
     setClients((prev) => [newClient, ...prev]);
-  };
-
-  const handleClientUpdated = (updatedClient) => {
-    setClients((prev) =>
-      prev.map((c) => (c.id === updatedClient.id ? { ...c, ...updatedClient } : c))
-    );
-    if (selectedClient?.id === updatedClient.id) {
-      setSelectedClient((prev) => ({ ...prev, ...updatedClient }));
-    }
   };
 
   const getInitials = (firstName, lastName) => {
@@ -118,7 +107,6 @@ export default function Clientes() {
     );
   });
 
-  const canManageClients = ['MANAGER', 'RECEPTIONIST'].includes(currentUser?.role);
   const canCreateClients = currentUser?.role === 'RECEPTIONIST';
 
   return (
@@ -209,7 +197,6 @@ export default function Clientes() {
                   <th>N° Documento</th>
                   <th>Teléfono</th>
                   <th>Membresía</th>
-                  {canManageClients && <th className="text-center">Acciones</th>}
                 </tr>
               </thead>
               <tbody>
@@ -264,28 +251,12 @@ export default function Clientes() {
                           </span>
                         )}
                       </td>
-                      {canManageClients && (
-                        <td className="text-center" style={{ padding: '1.125rem 1.5rem' }}>
-                          <div style={{ display: 'inline-flex', gap: '8px', alignItems: 'center' }}>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setEditingClient(client);
-                              }}
-                              className="clientes-btn-edit"
-                            >
-                              Editar
-                            </button>
-                          </div>
-                        </td>
-                      )}
                     </tr>
                   );
                 })}
                 {filteredClients.length === 0 && (
                   <tr>
-                    <td colSpan={canManageClients ? 5 : 4} className="clientes-empty-state">
+                    <td colSpan={4} className="clientes-empty-state">
                       No se encontraron clientes registrados.
                     </td>
                   </tr>
@@ -302,7 +273,6 @@ export default function Clientes() {
         onClose={() => setSelectedClient(null)}
         user={selectedClient}
         membership={selectedClient ? getActiveMembership(selectedClient.id) : null}
-        onEdit={canManageClients ? (c) => setEditingClient(c) : undefined}
       />
 
       {/* Modal para Crear Nuevo Cliente */}
@@ -313,14 +283,6 @@ export default function Clientes() {
         title="Nuevo Cliente"
         defaultRole="CLIENT"
         allowedRoles={['CLIENT']}
-      />
-
-      {/* Modal para Editar Cliente */}
-      <UserEditModal
-        isOpen={Boolean(editingClient)}
-        onClose={() => setEditingClient(null)}
-        user={editingClient}
-        onUserUpdated={handleClientUpdated}
       />
 
       {/* Modal de Cobro Presencial en Efectivo */}

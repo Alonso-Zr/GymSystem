@@ -3,6 +3,7 @@
   position: fixed;
   inset: 0;
   background-color: rgba(15, 23, 42, 0.75);
+  -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
   display: flex;
   align-items: center;
@@ -598,6 +599,7 @@
   font-size: 0.85rem;
   color: #334155;
   cursor: pointer;
+  -webkit-user-select: none;
   user-select: none;
 }
 
