@@ -6,7 +6,7 @@ import { api, closeDb, createTestClientUser, deleteTestUser, getManagerAuth } fr
 const calendarDay = (value) => {
   const d = new Date(value);
   const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 };
 
 describe('HU-003 - Consultar y actualizar datos personales (CP-01 a CP-13)', () => {
