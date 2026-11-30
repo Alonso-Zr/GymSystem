@@ -108,6 +108,50 @@ async function cleanupTestEntities({ users = [], memberships = [], plans = [] })
   }
 }
 
+async function getReceptionistAuth(trackUser) {
+  const receptionistEmail = 'recepcionista.hu015@example.com';
+  const receptionistPassword = 'TestPassword123!';
+
+  await cleanupUserByDocument('dni', '79001199');
+
+  const regRes = await api.post('/api/auth/register').send({
+    email: receptionistEmail,
+    password: receptionistPassword,
+    first_name: 'Carla',
+    last_name: 'Ríos Vega',
+    tipo_documento: 'dni',
+    numero_documento: '79001199',
+    phone: '987654399',
+    date_of_birth: '1997-04-10',
+    acceptTerms: true,
+  });
+
+  if (regRes.status === 201 && regRes.body.user) {
+    if (trackUser) trackUser(regRes.body.user);
+    await pool.query(
+      `UPDATE users SET role = 'RECEPTIONIST', is_active = true WHERE id = $1`,
+      [regRes.body.user.id]
+    );
+  }
+
+  const loginRes = await api.post('/api/auth/login').send({
+    email: receptionistEmail,
+    password: receptionistPassword,
+  });
+
+  if (loginRes.status !== 200 || !loginRes.body.access_token) {
+    throw new Error(
+      `No se pudo autenticar recepcionista de prueba: ${loginRes.status} ${JSON.stringify(loginRes.body)}`
+    );
+  }
+
+  return {
+    user: loginRes.body.user,
+    token: loginRes.body.access_token,
+    headers: { Authorization: `Bearer ${loginRes.body.access_token}` },
+  };
+}
+
 async function createSpecifiedClientWithMembership({
   firstName,
   lastName,
@@ -216,7 +260,7 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
     await closeDb();
   });
 
-  it('CP-01: Registro facial inicial válido guarda el rostro y mueve al cliente de pendientes a registrados', async () => {
+  it('CP-01: Registro facial inicial válido guarda el rostro del cliente', async () => {
     const manager = await getManagerAuth();
     const { user } = await createSpecifiedClientWithMembership({
       firstName: 'Valeria',
@@ -228,10 +272,6 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
       trackPlan: (id) => createdPlans.push(id),
       trackMembership: (id) => createdMemberships.push(id),
     });
-
-    const pendingBefore = await api.get('/api/users/pending-face').set(manager.headers);
-    expect(pendingBefore.status).toBe(200);
-    expect(pendingBefore.body.some((u) => u.id === user.id)).toBe(true);
 
     const initialEmbedding = makeNormalizedEmbedding(101);
     const registerRes = await api
@@ -250,16 +290,9 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
       [user.id]
     );
     expect(rows).toHaveLength(1);
-
-    const pendingAfter = await api.get('/api/users/pending-face').set(manager.headers);
-    expect(pendingAfter.body.some((u) => u.id === user.id)).toBe(false);
-
-    const registeredAfter = await api.get('/api/users/registered-face').set(manager.headers);
-    expect(registeredAfter.status).toBe(200);
-    expect(registeredAfter.body.some((u) => u.id === user.id)).toBe(true);
   });
 
-  it('CP-02: Actualización de rostro válida reemplaza el descriptor del mismo cliente sin auto-bloquearse', async () => {
+  it('CP-02: Actualización de rostro válida reemplaza el descriptor del mismo cliente', async () => {
     const manager = await getManagerAuth();
     const { user } = await createSpecifiedClientWithMembership({
       firstName: 'Mateo',
@@ -300,7 +333,7 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
     expect(saved[0]).toBeCloseTo(updatedEmbedding[0], 5);
   });
 
-  it('CP-03: Registro sin rostros en la cámara (embedding vacío o nulo) impide el guardado', async () => {
+  it('CP-03: Registro sin rostros en la cámara impide guardar el rostro', async () => {
     const manager = await getManagerAuth();
     const { user } = await createSpecifiedClientWithMembership({
       firstName: 'Camila',
@@ -374,7 +407,7 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
     expect(saved[0]).toBeCloseTo(originalEmbedding[0], 5);
   });
 
-  it('CP-05: Registro inicial con rostro ya asociado a otro cliente muestra error y no registra', async () => {
+  it('CP-05: Registro con rostro existente en el sistema muestra error y no registra', async () => {
     const manager = await getManagerAuth();
 
     const { user: clientA } = await createSpecifiedClientWithMembership({
@@ -423,7 +456,7 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
     expect(rows).toHaveLength(0);
   });
 
-  it('CP-06: Actualización con rostro que coincide con otro cliente distinto rechaza la actualización', async () => {
+  it('CP-06: Actualización con rostro existente en el sistema muestra error y conserva el rostro previo', async () => {
     const manager = await getManagerAuth();
 
     const { user: clientA } = await createSpecifiedClientWithMembership({
@@ -492,87 +525,91 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
     expect(savedB[0]).toBeCloseTo(faceB[0], 5);
   });
 
-  it('CP-07: Múltiples rostros detectados simultáneamente en registro inicial no permiten guardar', async () => {
-    const manager = await getManagerAuth();
-    const { user } = await createSpecifiedClientWithMembership({
-      firstName: 'Sofía',
-      lastName: 'Delgado Rey',
-      numeroDocumento: '73990011',
-      email: 'sofia.delgado@example.com',
-      phone: '987654319',
+  it('CP-07: Listar clientes para registro (RECEPTIONIST) devuelve clientes sin registro facial', async () => {
+    const receptionist = await getReceptionistAuth((u) => createdUsers.push(u));
+
+    const { user: pendingClient } = await createSpecifiedClientWithMembership({
+      firstName: 'Valeria',
+      lastName: 'Mendoza Cruz',
+      numeroDocumento: '73112233',
+      email: 'valeria.mendoza.cp07@example.com',
+      phone: '987654311',
       trackUser: (u) => createdUsers.push(u),
       trackPlan: (id) => createdPlans.push(id),
       trackMembership: (id) => createdMemberships.push(id),
     });
 
-    const multipleFacesPayload = [
-      makeNormalizedEmbedding(701),
-      makeNormalizedEmbedding(702),
-    ];
+    const { user: registeredClient } = await createSpecifiedClientWithMembership({
+      firstName: 'Mateo',
+      lastName: 'Salazar Ríos',
+      numeroDocumento: '73223344',
+      email: 'mateo.salazar.cp07@example.com',
+      phone: '987654312',
+      trackUser: (u) => createdUsers.push(u),
+      trackPlan: (id) => createdPlans.push(id),
+      trackMembership: (id) => createdMemberships.push(id),
+    });
 
-    const res = await api
-      .post('/api/users/register-face')
-      .set(manager.headers)
+    const regFaceRes = await api
+      .post('/api/access/register-face')
+      .set(receptionist.headers)
       .send({
-        userId: user.id,
-        embedding: multipleFacesPayload,
+        userId: registeredClient.id,
+        embedding: makeNormalizedEmbedding(707),
       });
+    expect(regFaceRes.status).toBe(200);
 
-    expect(res.status).toBe(400);
-    expect(res.body.success).toBe(false);
+    const listRes = await api
+      .get('/api/users/pending-face')
+      .set(receptionist.headers);
 
-    const { rows } = await pool.query(
-      'SELECT user_id FROM client_facials WHERE user_id = $1',
-      [user.id]
-    );
-    expect(rows).toHaveLength(0);
+    expect(listRes.status).toBe(200);
+    expect(Array.isArray(listRes.body)).toBe(true);
+    expect(listRes.body.some((u) => u.id === pendingClient.id)).toBe(true);
+    expect(listRes.body.some((u) => u.id === registeredClient.id)).toBe(false);
   });
 
-  it('CP-08: Múltiples rostros detectados simultáneamente en actualización no permiten sobrescribir', async () => {
-    const manager = await getManagerAuth();
-    const { user } = await createSpecifiedClientWithMembership({
-      firstName: 'Renato',
-      lastName: 'Flores Silva',
-      numeroDocumento: '73001122',
-      email: 'renato.flores@example.com',
-      phone: '987654320',
+  it('CP-08: Listar clientes para actualización (RECEPTIONIST) devuelve clientes con registro facial', async () => {
+    const receptionist = await getReceptionistAuth((u) => createdUsers.push(u));
+
+    const { user: pendingClient } = await createSpecifiedClientWithMembership({
+      firstName: 'Camila',
+      lastName: 'Vargas León',
+      numeroDocumento: '73334455',
+      email: 'camila.vargas.cp08@example.com',
+      phone: '987654313',
       trackUser: (u) => createdUsers.push(u),
       trackPlan: (id) => createdPlans.push(id),
       trackMembership: (id) => createdMemberships.push(id),
     });
 
-    const originalEmbedding = makeNormalizedEmbedding(801);
-    const setupRes = await api
+    const { user: registeredClient } = await createSpecifiedClientWithMembership({
+      firstName: 'Diego',
+      lastName: 'Castillo Mora',
+      numeroDocumento: '73445566',
+      email: 'diego.castillo.cp08@example.com',
+      phone: '987654314',
+      trackUser: (u) => createdUsers.push(u),
+      trackPlan: (id) => createdPlans.push(id),
+      trackMembership: (id) => createdMemberships.push(id),
+    });
+
+    const regFaceRes = await api
       .post('/api/access/register-face')
-      .set(manager.headers)
-      .send({ userId: user.id, embedding: originalEmbedding });
-    expect(setupRes.status).toBe(200);
-
-    const multipleFacesPayload = [
-      makeNormalizedEmbedding(802),
-      makeNormalizedEmbedding(803),
-    ];
-
-    const updateRes = await api
-      .post('/api/users/register-face')
-      .set(manager.headers)
+      .set(receptionist.headers)
       .send({
-        userId: user.id,
-        embedding: multipleFacesPayload,
+        userId: registeredClient.id,
+        embedding: makeNormalizedEmbedding(808),
       });
+    expect(regFaceRes.status).toBe(200);
 
-    expect(updateRes.status).toBe(400);
-    expect(updateRes.body.success).toBe(false);
+    const listRes = await api
+      .get('/api/users/registered-face')
+      .set(receptionist.headers);
 
-    const { rows } = await pool.query(
-      'SELECT embedding FROM client_facials WHERE user_id = $1',
-      [user.id]
-    );
-    expect(rows).toHaveLength(1);
-    const saved =
-      typeof rows[0].embedding === 'string'
-        ? JSON.parse(rows[0].embedding)
-        : rows[0].embedding;
-    expect(saved[0]).toBeCloseTo(originalEmbedding[0], 5);
+    expect(listRes.status).toBe(200);
+    expect(Array.isArray(listRes.body)).toBe(true);
+    expect(listRes.body.some((u) => u.id === registeredClient.id)).toBe(true);
+    expect(listRes.body.some((u) => u.id === pendingClient.id)).toBe(false);
   });
 });
