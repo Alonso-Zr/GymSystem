@@ -1109,27 +1109,46 @@ export default function Clases() {
                 Horario permitido según atención del gimnasio: {gymSettings.openingTime} - {gymSettings.closingTime}
               </p>
 
-              {editingClass && (
-                <div className="classes-form-field">
-                  <label>Estado del horario</label>
-                  <div className="classes-pill-group">
-                    <button
-                      type="button"
-                      className={`classes-pill-btn ${(form.estado || 'activa') === 'activa' ? 'active' : ''}`}
-                      onClick={() => setForm((prev) => ({ ...prev, estado: 'activa' }))}
-                    >
-                      Activa
-                    </button>
-                    <button
-                      type="button"
-                      className={`classes-pill-btn ${form.estado === 'inactiva' ? 'active' : ''}`}
-                      onClick={() => setForm((prev) => ({ ...prev, estado: 'inactiva' }))}
-                    >
-                      Pausada
-                    </button>
+              {editingClass && (() => {
+                const enrolledCount = Number(editingClass.inscritos_actuales || 0);
+                const cannotPause = enrolledCount > 0 && (editingClass.estado || 'activa') === 'activa';
+                return (
+                  <div className="classes-form-field">
+                    <label>Estado del horario</label>
+                    <div className="classes-pill-group">
+                      <button
+                        type="button"
+                        className={`classes-pill-btn ${(form.estado || 'activa') === 'activa' ? 'active' : ''}`}
+                        onClick={() => setForm((prev) => ({ ...prev, estado: 'activa' }))}
+                      >
+                        Activa
+                      </button>
+                      <button
+                        type="button"
+                        className={`classes-pill-btn ${form.estado === 'inactiva' ? 'active' : ''}`}
+                        onClick={() => {
+                          if (!cannotPause) {
+                            setForm((prev) => ({ ...prev, estado: 'inactiva' }));
+                          }
+                        }}
+                        disabled={cannotPause}
+                        title={
+                          cannotPause
+                            ? 'No se puede pausar mientras haya clientes inscritos'
+                            : 'Pausar horario de clase'
+                        }
+                      >
+                        Pausada
+                      </button>
+                    </div>
+                    {cannotPause && (
+                      <p style={{ margin: '4px 0 0 0', fontSize: '0.78rem', color: '#b45309' }}>
+                        No se puede pausar esta clase porque tiene {enrolledCount} participante(s) inscrito(s).
+                      </p>
+                    )}
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               <div className="classes-modal-actions">
                 <button
