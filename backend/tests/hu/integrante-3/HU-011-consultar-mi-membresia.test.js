@@ -97,7 +97,7 @@ describe('HU-011 - Consultar mi membresía (CP-01 a CP-08)', () => {
     const memId = enrollRes.body.membership.id;
 
     await pool.query(
-      "UPDATE memberships SET start_date = CURRENT_DATE - 40, end_date = CURRENT_DATE - 1 WHERE id = $1",
+      "UPDATE memberships SET start_date = (now() AT TIME ZONE 'America/Lima')::date - 40, end_date = (now() AT TIME ZONE 'America/Lima')::date - 1 WHERE id = $1",
       [memId]
     );
 
