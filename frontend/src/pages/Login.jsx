@@ -51,7 +51,7 @@ function Login() {
       toast.success('Sesión iniciada correctamente');
 
       if (loggedUser?.role === 'MANAGER') {
-        navigate(PATHS.USERS);
+        navigate(PATHS.STATS);
       } else if (loggedUser?.role === 'RECEPTIONIST') {
         navigate(PATHS.CLIENTS);
       } else {

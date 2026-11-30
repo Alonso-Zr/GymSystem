@@ -20,6 +20,7 @@ export default function CashPaymentModal({
   plans = [],
   memberships = [],
   preselectedClientId = null,
+  inline = false,
 }) {
   const [clients, setClients] = useState([]);
   const [loadingClients, setLoadingClients] = useState(false);
@@ -162,7 +163,7 @@ export default function CashPaymentModal({
     }
 
     // Configuración de datos del comprobante electrónico
-    let billingDetails = null;
+    let billingDetails;
     if (isThirdParty) {
       if (!thirdPartyDoc.trim()) {
         setErrorMsg('Ingresa el DNI o documento del pagador / familiar.');
@@ -200,7 +201,16 @@ export default function CashPaymentModal({
         invoice: res.invoice,
         plan: selectedPlan,
       });
-      onClose();
+      if (inline) {
+        setSelectedClientId('');
+        setClientSearchQuery('');
+        setIsThirdParty(false);
+        setThirdPartyDoc('');
+        setThirdPartyName('');
+        setErrorMsg('');
+      } else {
+        onClose?.();
+      }
     } catch (err) {
       const msg =
         err?.response?.data?.error ||
@@ -213,24 +223,29 @@ export default function CashPaymentModal({
     }
   };
 
-  if (!isOpen) return null;
+  if (!inline && !isOpen) return null;
 
-  return (
-    <div className="billing-modal-backdrop" onClick={onClose}>
-      <div
-        className="billing-modal-content"
-        onClick={(e) => e.stopPropagation()}
-        style={{ maxWidth: '520px' }}
-      >
-        <div className="billing-modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Banknote size={20} color="#16a34a" />
-            <h3>Registrar Cobro en Efectivo</h3>
-          </div>
+  const cardContent = (
+    <div
+      className="billing-modal-content"
+      onClick={inline ? undefined : (e) => e.stopPropagation()}
+      style={
+        inline
+          ? { maxWidth: '640px', width: '100%', margin: '0 auto', boxShadow: '0 4px 16px rgba(15, 23, 42, 0.06)' }
+          : { maxWidth: '520px' }
+      }
+    >
+      <div className="billing-modal-header">
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <Banknote size={20} color="#16a34a" />
+          <h3>Registrar Cobro en Efectivo</h3>
+        </div>
+        {!inline && (
           <button type="button" className="billing-modal-close" onClick={onClose} aria-label="Cerrar">
             <X size={18} />
           </button>
-        </div>
+        )}
+      </div>
 
         <form onSubmit={handleSubmit}>
           <div className="billing-modal-body">
@@ -492,14 +507,16 @@ export default function CashPaymentModal({
           </div>
 
           <div className="billing-modal-footer">
-            <button
-              type="button"
-              className="btn-billing-cancel"
-              onClick={onClose}
-              disabled={submitting}
-            >
-              Cancelar
-            </button>
+            {!inline && (
+              <button
+                type="button"
+                className="btn-billing-cancel"
+                onClick={onClose}
+                disabled={submitting}
+              >
+                Cancelar
+              </button>
+            )}
             <button
               type="submit"
               className="btn-billing-submit"
@@ -524,6 +541,13 @@ export default function CashPaymentModal({
           </div>
         </form>
       </div>
+  );
+
+  if (inline) return cardContent;
+
+  return (
+    <div className="billing-modal-backdrop" onClick={onClose}>
+      {cardContent}
     </div>
   );
 }

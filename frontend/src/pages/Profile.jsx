@@ -201,7 +201,7 @@ export default function Profile() {
       <header className="profile-top-bar">
         <div
           className="brand-logo"
-          onClick={() => navigate(user.role === 'MANAGER' ? PATHS.USERS : user.role === 'RECEPTIONIST' ? PATHS.CLIENTS : PATHS.INICIO)}
+          onClick={() => navigate(user.role === 'MANAGER' ? PATHS.STATS : user.role === 'RECEPTIONIST' ? PATHS.CLIENTS : PATHS.INICIO)}
           style={{ cursor: 'pointer' }}
         >
           <span className="logo-symbol">+</span>
@@ -213,7 +213,7 @@ export default function Profile() {
             <button
               type="button"
               className="btn-back-nav"
-              onClick={() => navigate(user.role === 'MANAGER' ? PATHS.USERS : PATHS.CLIENTS)}
+              onClick={() => navigate(user.role === 'MANAGER' ? PATHS.STATS : PATHS.CLIENTS)}
             >
               Panel de administración
             </button>
@@ -490,7 +490,7 @@ export default function Profile() {
             <button
               type="button"
               className="btn-back"
-              onClick={() => navigate(user.role === 'MANAGER' ? PATHS.USERS : user.role === 'RECEPTIONIST' ? PATHS.CLIENTS : PATHS.INICIO)}
+              onClick={() => navigate(user.role === 'MANAGER' ? PATHS.STATS : user.role === 'RECEPTIONIST' ? PATHS.CLIENTS : PATHS.INICIO)}
             >
               Volver al Inicio
             </button>
