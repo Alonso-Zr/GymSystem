@@ -104,6 +104,18 @@ export default function DashboardLayout({ title, children }) {
         </svg>
       ),
     },
+    {
+      name: 'Cobro en Efectivo',
+      path: PATHS.CASH_CHARGE,
+      roles: ['RECEPTIONIST'],
+      icon: (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <rect x="2" y="6" width="20" height="12" rx="2"></rect>
+          <circle cx="12" cy="12" r="2"></circle>
+          <path d="M6 12h.01M18 12h.01"></path>
+        </svg>
+      ),
+    },
         {
       name: user?.role === 'TRAINER' ? 'Mis Clases' : 'Clases',
       path: PATHS.CLASSES,
@@ -247,7 +259,7 @@ export default function DashboardLayout({ title, children }) {
 
   const brandHomePath =
     user?.role === 'MANAGER'
-      ? PATHS.USERS
+      ? PATHS.STATS
       : user?.role === 'RECEPTIONIST'
         ? PATHS.CLIENTS
         : PATHS.INICIO;

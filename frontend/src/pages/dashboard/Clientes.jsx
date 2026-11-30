@@ -1,10 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Banknote } from 'lucide-react';
 import { membershipsApi } from '../../api/membershipsApi';
-import { plansApi } from '../../api/plansApi';
 import { usersApi } from '../../api/usersApi';
-import CashPaymentModal from '../../components/CashPaymentModal';
-import PaymentSuccessModal from '../../components/PaymentSuccessModal';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import UserDetailsModal from '../../components/UserDetailsModal';
 import UserModal from '../../components/UserModal';
@@ -15,14 +11,10 @@ export default function Clientes() {
   const { user: currentUser } = useAuth();
   const [clients, setClients] = useState([]);
   const [memberships, setMemberships] = useState([]);
-  const [plans, setPlans] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [membershipFilter, setMembershipFilter] = useState('ALL'); // ALL | WITH_MEMBERSHIP | WITHOUT_MEMBERSHIP
   const [selectedClient, setSelectedClient] = useState(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [showCashModal, setShowCashModal] = useState(false);
-  const [cashPreselectedClientId, setCashPreselectedClientId] = useState(null);
-  const [successPaymentData, setSuccessPaymentData] = useState(null);
   const [loading, setLoading] = useState(true);
 
   // Cargar clientes y membresías al montar el componente
@@ -33,13 +25,12 @@ export default function Clientes() {
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [usersRes, membershipsRes, plansRes] = await Promise.all([
+      const [usersRes, membershipsRes] = await Promise.all([
         usersApi.getUsers(),
         membershipsApi.getAllMemberships().catch((err) => {
           console.warn('No se pudieron obtener todas las membresías:', err);
           return { memberships: [] };
         }),
-        plansApi.getPlans().catch(() => ({ plans: [] })),
       ]);
 
       const onlyClients = (usersRes?.users || []).filter(
@@ -47,7 +38,6 @@ export default function Clientes() {
       );
       setClients(onlyClients);
       setMemberships(membershipsRes?.memberships || []);
-      setPlans(plansRes?.plans || []);
     } catch (error) {
       console.error('Error al cargar la información de clientes:', error);
     } finally {
@@ -147,30 +137,6 @@ export default function Clientes() {
               <option value="WITH_MEMBERSHIP">Con membresía activa</option>
               <option value="WITHOUT_MEMBERSHIP">Sin membresía</option>
             </select>
-
-            {/* Botón Cobrar en Efectivo (solo Recepcionista) */}
-            {canCreateClients && (
-              <button
-                type="button"
-                onClick={() => {
-                  setCashPreselectedClientId(null);
-                  setShowCashModal(true);
-                }}
-                className="btn-primary"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '0.625rem 1rem',
-                  borderRadius: '8px',
-                  fontWeight: 600,
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                <Banknote size={17} />
-                <span>Cobrar en Efectivo</span>
-              </button>
-            )}
 
             {/* Botón Nuevo Cliente (solo Recepcionista) */}
             {canCreateClients && (
@@ -283,31 +249,6 @@ export default function Clientes() {
         title="Nuevo Cliente"
         defaultRole="CLIENT"
         allowedRoles={['CLIENT']}
-      />
-
-      {/* Modal de Cobro Presencial en Efectivo */}
-      {canCreateClients && (
-        <CashPaymentModal
-          isOpen={showCashModal}
-          onClose={() => {
-            setShowCashModal(false);
-            setCashPreselectedClientId(null);
-          }}
-          onSuccess={(data) => {
-            fetchData();
-            setSuccessPaymentData(data);
-          }}
-          plans={plans}
-          memberships={memberships}
-          preselectedClientId={cashPreselectedClientId}
-        />
-      )}
-
-      {/* Modal de Comprobante Emitido */}
-      <PaymentSuccessModal
-        isOpen={Boolean(successPaymentData)}
-        onClose={() => setSuccessPaymentData(null)}
-        data={successPaymentData}
       />
     </DashboardLayout>
   );
