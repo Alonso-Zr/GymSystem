@@ -59,7 +59,7 @@ const options = {
             id: { type: 'string', example: 'PLN-q3F9xT2_kLmA', description: 'Identificador único del plan con prefijo PLN.' },
             name: { type: 'string', example: 'Plan Mensual Pro', description: 'Nombre del plan (1 a 255 caracteres).' },
             description: { type: 'string', example: 'Acceso total a sala de pesas, cardio y asesoría inicial.', description: 'Descripción obligatoria (1 a 1000 caracteres).' },
-            price: { type: 'number', example: 89.9, description: 'Precio en Soles (PEN) con IGV incluido (mínimo S/ 5.00).' },
+            price: { type: 'number', example: 89.9, description: 'Precio en Soles (PEN) con IGV incluido (mínimo S/ 6.00).' },
             duration_days: { type: 'integer', example: 30, description: 'Duración en días calendario (entero positivo, máx. 3650).' },
             is_active: { type: 'boolean', example: true, description: 'Indica si el plan está disponible para nuevas inscripciones.' },
             created_at: { type: 'string', format: 'date-time' },

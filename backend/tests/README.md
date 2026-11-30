@@ -62,7 +62,7 @@ npx vitest run tests/auth.test.js
 - `POST /api/plans`:
   - Validación de roles (solo MANAGER) (401/403).
   - Validación de campos requeridos (400).
-  - Validación de precio mínimo de S/ 5.00 (400).
+  - Validación de precio mínimo de S/ 6.00 (400).
   - Validación de duración mayor a 0 días (400).
   - Creación exitosa por el MANAGER (201).
   - Rechazo por nombre de plan duplicado (409).

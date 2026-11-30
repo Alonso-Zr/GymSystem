@@ -88,15 +88,15 @@ describe('Plans Endpoints (/api/plans)', () => {
       expect(res.body.error).toBeDefined();
     });
 
-    it('Rechaza precio menor al mínimo permitido de S/ 5.00 (400)', async () => {
+    it('Rechaza precio menor al mínimo permitido de S/ 6.00 (400)', async () => {
       const res = await api.post('/api/plans').set(managerHeaders).send({
         name: `Plan Barato ${Date.now()}`,
         description: 'Test desc',
-        price: 2, // Menor a 5
+        price: 5, // Menor a 6
         duration_days: 30,
       });
       expect(res.status).toBe(400);
-      expect(JSON.stringify(res.body)).toMatch(/S\/ 5\.00/i);
+      expect(JSON.stringify(res.body)).toMatch(/S\/ 6\.00/i);
     });
 
     it('Rechaza duración de días menor o igual a 0 (400)', async () => {

@@ -98,8 +98,8 @@ export default function PlanModal({
       newErrors.price = 'Ingrese un precio válido';
     } else if (!Number.isInteger(Number(formData.price))) {
       newErrors.price = 'El precio debe ser un número entero (sin decimales)';
-    } else if (Number(formData.price) < 5) {
-      newErrors.price = 'El precio mínimo es de S/ 5';
+    } else if (Number(formData.price) < 6) {
+      newErrors.price = 'El precio mínimo es de S/ 6';
     } else if (Number(formData.price) > 99999999) {
       newErrors.price = 'El precio excede el límite permitido';
     }

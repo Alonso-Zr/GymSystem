@@ -23,7 +23,7 @@ paths:
         **Reglas y limitaciones de validación:**
         - **Nombre:** Obligatorio, entre 1 y 255 caracteres.
         - **Descripción:** **Obligatoria**, entre 1 y 1000 caracteres.
-        - **Precio:** Obligatorio, valor numérico en Soles (PEN) con IGV incluido. **Mínimo permitido: S/ 5.00**, máximo: S/ 99,999,999.
+        - **Precio:** Obligatorio, valor numérico en Soles (PEN) con IGV incluido. **Mínimo permitido: S/ 6.00**, máximo: S/ 99,999,999.
         - **Duración en días:** Obligatorio, número entero positivo mayor a 0 y máximo 3650 días (10 años).
         - **Estado (`is_active`):** Opcional, por defecto `true`.
       tags: [Planes]
@@ -51,7 +51,7 @@ paths:
                   type: number
                   minimum: 5
                   maximum: 99999999
-                  description: Precio en Soles (PEN) con IGV incluido (mínimo S/ 5.00).
+                  description: Precio en Soles (PEN) con IGV incluido (mínimo S/ 6.00).
                   example: 449.90
                 duration_days:
                   type: integer
