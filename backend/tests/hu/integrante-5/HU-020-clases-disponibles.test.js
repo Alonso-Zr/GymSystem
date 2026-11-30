@@ -137,12 +137,18 @@ describe('HU-020 - Consultar clases disponibles', () => {
   });
 
   it('CP-08: Una clase desactivada llega marcada como inactiva y la pantalla del cliente la oculta', async () => {
-    const off = await api.put(`${CLASSES_URL}/${classId}`).set(manager.headers).send(classData(trainer.user.id, {
-      nombre_clase: 'Pilates Domingo', dia_semana: 0, sala: 'Sala 4', hora_inicio: '12:00', hora_fin: '13:00', cupo_maximo: 5, estado: 'inactiva',
+    const emptyClassRes = await createClass(tracker, trainer.user.id, {
+      nombre_clase: 'Pilates Pausable', dia_semana: 0, sala: 'Sala 4', hora_inicio: '14:00', hora_fin: '15:00', cupo_maximo: 5,
+    });
+    expect(emptyClassRes.status).toBe(201);
+    const emptyClassId = emptyClassRes.body.class.id;
+
+    const off = await api.put(`${CLASSES_URL}/${emptyClassId}`).set(manager.headers).send(classData(trainer.user.id, {
+      nombre_clase: 'Pilates Pausable', dia_semana: 0, sala: 'Sala 4', hora_inicio: '14:00', hora_fin: '15:00', cupo_maximo: 5, estado: 'inactiva',
     }));
     expect(off.status).toBe(200);
 
-    const cls = await findIn(viewer.headers, classId);
+    const cls = await findIn(viewer.headers, emptyClassId);
     expect(cls.estado).toBe('inactiva');
 
     const page = readFrontend('pages/dashboard/Clases.jsx');
