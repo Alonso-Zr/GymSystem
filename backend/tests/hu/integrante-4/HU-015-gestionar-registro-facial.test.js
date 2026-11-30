@@ -1,11 +1,12 @@
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { pool } from '../../../src/db/index.js';
+import { deleteMembershipById, insertMembership } from '../../../src/db/memberships.js';
+import { newId } from '../../../src/lib/id.js';
 import {
-    api,
-    closeDb,
-    createTestClientUser,
-    deleteTestUser,
-    getManagerAuth,
+  api,
+  closeDb,
+  deleteTestUser,
+  getManagerAuth,
 } from '../../helpers.js';
 
 function makeNormalizedEmbedding(seed = 1, dims = 128) {
@@ -31,15 +32,128 @@ function makeEmbeddingWithSimilarity(baseEmbedding, targetSimilarity) {
   return mixed.map((v) => v / finalNorm);
 }
 
+async function getTableColumns(tableName) {
+  const { rows } = await pool.query(
+    `SELECT column_name
+     FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = $1`,
+    [tableName]
+  );
+  return new Set(rows.map((r) => r.column_name));
+}
+
+async function cleanupUserByDocument(tipoDocumento, numeroDocumento) {
+  const { rows } = await pool.query(
+    `SELECT id FROM users WHERE tipo_documento = $1 AND numero_documento = $2`,
+    [tipoDocumento, numeroDocumento]
+  );
+  for (const row of rows) {
+    await pool.query('DELETE FROM attendances WHERE user_id = $1', [row.id]).catch(() => {});
+    await pool.query('DELETE FROM client_facials WHERE user_id = $1', [row.id]).catch(() => {});
+    await pool.query('DELETE FROM memberships WHERE user_id = $1', [row.id]).catch(() => {});
+    await deleteTestUser(row.id);
+  }
+}
+
+async function createSpecifiedClientWithMembership({
+  firstName,
+  lastName,
+  tipoDocumento = 'dni',
+  numeroDocumento,
+  email,
+  phone = '987654321',
+  dateOfBirth = '1996-08-20',
+  planName,
+  trackUser,
+  trackPlan,
+  trackMembership,
+}) {
+  await cleanupUserByDocument(tipoDocumento, numeroDocumento);
+
+  const regRes = await api.post('/api/auth/register').send({
+    email,
+    password: 'TestPassword123!',
+    first_name: firstName,
+    last_name: lastName,
+    tipo_documento: tipoDocumento,
+    numero_documento: numeroDocumento,
+    phone,
+    date_of_birth: dateOfBirth,
+    acceptTerms: true,
+  });
+
+  if (regRes.status !== 201 || !regRes.body.user) {
+    throw new Error(
+      `No se pudo crear cliente de prueba (${numeroDocumento}): ${regRes.status} ${JSON.stringify(regRes.body)}`
+    );
+  }
+
+  const user = regRes.body.user;
+  trackUser(user);
+
+  const planCols = await getTableColumns('plans');
+  const planId = newId('pln');
+  const cols = ['id'];
+  const vals = [planId];
+
+  if (planCols.has('name')) {
+    cols.push('name');
+    vals.push(planName || `Plan Mensual (${planId})`);
+  }
+  if (planCols.has('nivel_clases')) {
+    cols.push('nivel_clases');
+    vals.push('Básico');
+  }
+  if (planCols.has('description')) {
+    cols.push('description');
+    vals.push('Plan mensual con acceso general a sala de máquinas y clases');
+  }
+  if (planCols.has('price')) {
+    cols.push('price');
+    vals.push(80.0);
+  }
+  if (planCols.has('duration_days')) {
+    cols.push('duration_days');
+    vals.push(30);
+  }
+  if (planCols.has('is_active')) {
+    cols.push('is_active');
+    vals.push(true);
+  }
+
+  const placeholders = vals.map((_, i) => `$${i + 1}`).join(', ');
+  await pool.query(`INSERT INTO plans (${cols.join(', ')}) VALUES (${placeholders})`, vals);
+  trackPlan(planId);
+
+  const membershipId = newId('mem');
+  await insertMembership({
+    id: membershipId,
+    userId: user.id,
+    planId,
+    durationDays: 30,
+  });
+  trackMembership(membershipId);
+
+  return { user, planId, membershipId };
+}
+
 describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () => {
   const createdUsers = [];
+  const createdMemberships = [];
+  const createdPlans = [];
 
   afterEach(async () => {
     for (const user of createdUsers) {
       await pool.query('DELETE FROM client_facials WHERE user_id = $1', [user.id]).catch(() => {});
     }
+    while (createdMemberships.length > 0) {
+      await deleteMembershipById(createdMemberships.pop()).catch(() => {});
+    }
     while (createdUsers.length > 0) {
       await deleteTestUser(createdUsers.pop());
+    }
+    while (createdPlans.length > 0) {
+      await pool.query('DELETE FROM plans WHERE id = $1', [createdPlans.pop()]).catch(() => {});
     }
   });
 
@@ -49,183 +163,199 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
 
   it('CP-01: Registro facial inicial válido guarda el rostro y mueve al cliente de pendientes a registrados', async () => {
     const manager = await getManagerAuth();
-    const client = await createTestClientUser();
-    createdUsers.push(client.user);
+    const { user } = await createSpecifiedClientWithMembership({
+      firstName: 'Valeria',
+      lastName: 'Mendoza Cruz',
+      numeroDocumento: '73112233',
+      email: 'valeria.mendoza.cp01@example.com',
+      phone: '987654311',
+      trackUser: (u) => createdUsers.push(u),
+      trackPlan: (id) => createdPlans.push(id),
+      trackMembership: (id) => createdMemberships.push(id),
+    });
 
-    // 1. Verificar que el cliente inicia en la lista de pendientes y no en registrados
-    const pendingBefore = await api
-      .get('/api/users/pending-face')
-      .set(manager.headers);
+    const pendingBefore = await api.get('/api/users/pending-face').set(manager.headers);
     expect(pendingBefore.status).toBe(200);
-    expect(pendingBefore.body.some((u) => u.id === client.user.id)).toBe(true);
+    expect(pendingBefore.body.some((u) => u.id === user.id)).toBe(true);
 
-    // 2. Registrar rostro inicial válido
     const initialEmbedding = makeNormalizedEmbedding(101);
     const registerRes = await api
       .post('/api/access/register-face')
       .set(manager.headers)
       .send({
-        userId: client.user.id,
+        userId: user.id,
         embedding: initialEmbedding,
       });
 
     expect(registerRes.status).toBe(200);
     expect(registerRes.body.success).toBe(true);
 
-    // 3. Verificar persistencia en BD y cambio de pestaña (de pending-face a registered-face)
     const { rows } = await pool.query(
       'SELECT user_id, embedding FROM client_facials WHERE user_id = $1',
-      [client.user.id]
+      [user.id]
     );
     expect(rows).toHaveLength(1);
 
-    const pendingAfter = await api
-      .get('/api/users/pending-face')
-      .set(manager.headers);
-    expect(pendingAfter.body.some((u) => u.id === client.user.id)).toBe(false);
+    const pendingAfter = await api.get('/api/users/pending-face').set(manager.headers);
+    expect(pendingAfter.body.some((u) => u.id === user.id)).toBe(false);
 
-    const registeredAfter = await api
-      .get('/api/users/registered-face')
-      .set(manager.headers);
+    const registeredAfter = await api.get('/api/users/registered-face').set(manager.headers);
     expect(registeredAfter.status).toBe(200);
-    expect(registeredAfter.body.some((u) => u.id === client.user.id)).toBe(true);
+    expect(registeredAfter.body.some((u) => u.id === user.id)).toBe(true);
   });
 
   it('CP-02: Actualización de rostro válida reemplaza el descriptor del mismo cliente sin auto-bloquearse', async () => {
     const manager = await getManagerAuth();
-    const client = await createTestClientUser();
-    createdUsers.push(client.user);
+    const { user } = await createSpecifiedClientWithMembership({
+      firstName: 'Mateo',
+      lastName: 'Salazar Ríos',
+      numeroDocumento: '73223344',
+      email: 'mateo.salazar.cp02@example.com',
+      phone: '987654312',
+      trackUser: (u) => createdUsers.push(u),
+      trackPlan: (id) => createdPlans.push(id),
+      trackMembership: (id) => createdMemberships.push(id),
+    });
 
     const firstEmbedding = makeNormalizedEmbedding(202);
     const firstRes = await api
       .post('/api/access/register-face')
       .set(manager.headers)
-      .send({
-        userId: client.user.id,
-        embedding: firstEmbedding,
-      });
+      .send({ userId: user.id, embedding: firstEmbedding });
     expect(firstRes.status).toBe(200);
 
-    // Nuevo rostro del mismo cliente (incluso con alta similitud respecto a su propio rostro previo)
     const updatedEmbedding = makeEmbeddingWithSimilarity(firstEmbedding, 0.88);
     const updateRes = await api
       .post('/api/access/register-face')
       .set(manager.headers)
-      .send({
-        userId: client.user.id,
-        embedding: updatedEmbedding,
-      });
+      .send({ userId: user.id, embedding: updatedEmbedding });
 
     expect(updateRes.status).toBe(200);
     expect(updateRes.body.success).toBe(true);
 
     const { rows } = await pool.query(
       'SELECT embedding FROM client_facials WHERE user_id = $1',
-      [client.user.id]
+      [user.id]
     );
     expect(rows).toHaveLength(1);
-    const saved = typeof rows[0].embedding === 'string'
-      ? JSON.parse(rows[0].embedding)
-      : rows[0].embedding;
+    const saved =
+      typeof rows[0].embedding === 'string'
+        ? JSON.parse(rows[0].embedding)
+        : rows[0].embedding;
     expect(saved[0]).toBeCloseTo(updatedEmbedding[0], 5);
   });
 
   it('CP-03: Registro sin rostros en la cámara (embedding vacío o nulo) impide el guardado', async () => {
     const manager = await getManagerAuth();
-    const client = await createTestClientUser();
-    createdUsers.push(client.user);
+    const { user } = await createSpecifiedClientWithMembership({
+      firstName: 'Camila',
+      lastName: 'Vargas León',
+      numeroDocumento: '73334455',
+      email: 'camila.vargas.cp03@example.com',
+      phone: '987654313',
+      trackUser: (u) => createdUsers.push(u),
+      trackPlan: (id) => createdPlans.push(id),
+      trackMembership: (id) => createdMemberships.push(id),
+    });
 
     const emptyRes = await api
       .post('/api/access/register-face')
       .set(manager.headers)
-      .send({
-        userId: client.user.id,
-        embedding: [],
-      });
-
+      .send({ userId: user.id, embedding: [] });
     expect(emptyRes.status).toBe(400);
     expect(emptyRes.body.success).toBe(false);
 
     const nullRes = await api
       .post('/api/users/register-face')
       .set(manager.headers)
-      .send({
-        userId: client.user.id,
-        embedding: null,
-      });
-
+      .send({ userId: user.id, embedding: null });
     expect(nullRes.status).toBe(400);
     expect(nullRes.body.success).toBe(false);
 
     const { rows } = await pool.query(
       'SELECT user_id FROM client_facials WHERE user_id = $1',
-      [client.user.id]
+      [user.id]
     );
     expect(rows).toHaveLength(0);
   });
 
   it('CP-04: Actualización sin rostros en la cámara impide sobrescribir el rostro existente', async () => {
     const manager = await getManagerAuth();
-    const client = await createTestClientUser();
-    createdUsers.push(client.user);
+    const { user } = await createSpecifiedClientWithMembership({
+      firstName: 'Diego',
+      lastName: 'Castillo Mora',
+      numeroDocumento: '73445566',
+      email: 'diego.castillo.cp04@example.com',
+      phone: '987654314',
+      trackUser: (u) => createdUsers.push(u),
+      trackPlan: (id) => createdPlans.push(id),
+      trackMembership: (id) => createdMemberships.push(id),
+    });
 
     const originalEmbedding = makeNormalizedEmbedding(303);
     const setupRes = await api
       .post('/api/access/register-face')
       .set(manager.headers)
-      .send({
-        userId: client.user.id,
-        embedding: originalEmbedding,
-      });
+      .send({ userId: user.id, embedding: originalEmbedding });
     expect(setupRes.status).toBe(200);
 
     const failedUpdateRes = await api
       .post('/api/access/register-face')
       .set(manager.headers)
-      .send({
-        userId: client.user.id,
-        embedding: [],
-      });
+      .send({ userId: user.id, embedding: [] });
 
     expect(failedUpdateRes.status).toBe(400);
     expect(failedUpdateRes.body.success).toBe(false);
 
     const { rows } = await pool.query(
       'SELECT embedding FROM client_facials WHERE user_id = $1',
-      [client.user.id]
+      [user.id]
     );
     expect(rows).toHaveLength(1);
-    const saved = typeof rows[0].embedding === 'string'
-      ? JSON.parse(rows[0].embedding)
-      : rows[0].embedding;
+    const saved =
+      typeof rows[0].embedding === 'string'
+        ? JSON.parse(rows[0].embedding)
+        : rows[0].embedding;
     expect(saved[0]).toBeCloseTo(originalEmbedding[0], 5);
   });
 
   it('CP-05: Registro inicial con rostro ya asociado a otro cliente muestra error y no registra', async () => {
     const manager = await getManagerAuth();
-    const clientA = await createTestClientUser();
-    const clientB = await createTestClientUser();
-    createdUsers.push(clientA.user, clientB.user);
+
+    const { user: clientA } = await createSpecifiedClientWithMembership({
+      firstName: 'Lucía',
+      lastName: 'Paredes Gil',
+      numeroDocumento: '73556677',
+      email: 'lucia.paredes.cp05@example.com',
+      phone: '987654315',
+      trackUser: (u) => createdUsers.push(u),
+      trackPlan: (id) => createdPlans.push(id),
+      trackMembership: (id) => createdMemberships.push(id),
+    });
+
+    const { user: clientB } = await createSpecifiedClientWithMembership({
+      firstName: 'Andrés',
+      lastName: 'Quispe Luna',
+      numeroDocumento: '73667788',
+      email: 'andres.quispe.cp05@example.com',
+      phone: '987654316',
+      trackUser: (u) => createdUsers.push(u),
+      trackPlan: (id) => createdPlans.push(id),
+      trackMembership: (id) => createdMemberships.push(id),
+    });
 
     const faceA = makeNormalizedEmbedding(404);
     const regARes = await api
       .post('/api/access/register-face')
       .set(manager.headers)
-      .send({
-        userId: clientA.user.id,
-        embedding: faceA,
-      });
+      .send({ userId: clientA.id, embedding: faceA });
     expect(regARes.status).toBe(200);
 
-    // Similitud >= 0.75 (umbral de duplicidad)
     const duplicateFaceForB = makeEmbeddingWithSimilarity(faceA, 0.85);
     const regBRes = await api
       .post('/api/access/register-face')
       .set(manager.headers)
-      .send({
-        userId: clientB.user.id,
-        embedding: duplicateFaceForB,
-      });
+      .send({ userId: clientB.id, embedding: duplicateFaceForB });
 
     expect(regBRes.status).toBe(400);
     expect(regBRes.body.success).toBe(false);
@@ -233,16 +363,35 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
 
     const { rows } = await pool.query(
       'SELECT user_id FROM client_facials WHERE user_id = $1',
-      [clientB.user.id]
+      [clientB.id]
     );
     expect(rows).toHaveLength(0);
   });
 
   it('CP-06: Actualización con rostro que coincide con otro cliente distinto rechaza la actualización', async () => {
     const manager = await getManagerAuth();
-    const clientA = await createTestClientUser();
-    const clientB = await createTestClientUser();
-    createdUsers.push(clientA.user, clientB.user);
+
+    const { user: clientA } = await createSpecifiedClientWithMembership({
+      firstName: 'Elena',
+      lastName: 'Navarro Paz',
+      numeroDocumento: '73778899',
+      email: 'elena.navarro.cp06@example.com',
+      phone: '987654317',
+      trackUser: (u) => createdUsers.push(u),
+      trackPlan: (id) => createdPlans.push(id),
+      trackMembership: (id) => createdMemberships.push(id),
+    });
+
+    const { user: clientB } = await createSpecifiedClientWithMembership({
+      firstName: 'Jorge',
+      lastName: 'Huamán Cruz',
+      numeroDocumento: '73889900',
+      email: 'jorge.huaman.cp06@example.com',
+      phone: '987654318',
+      trackUser: (u) => createdUsers.push(u),
+      trackPlan: (id) => createdPlans.push(id),
+      trackMembership: (id) => createdMemberships.push(id),
+    });
 
     const faceA = makeNormalizedEmbedding(505);
     const faceB = makeNormalizedEmbedding(606);
@@ -252,7 +401,7 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
         await api
           .post('/api/access/register-face')
           .set(manager.headers)
-          .send({ userId: clientA.user.id, embedding: faceA })
+          .send({ userId: clientA.id, embedding: faceA })
       ).status
     ).toBe(200);
 
@@ -261,16 +410,15 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
         await api
           .post('/api/access/register-face')
           .set(manager.headers)
-          .send({ userId: clientB.user.id, embedding: faceB })
+          .send({ userId: clientB.id, embedding: faceB })
       ).status
     ).toBe(200);
 
-    // Intentar actualizar cliente B con el rostro de cliente A
     const collidingUpdateRes = await api
       .post('/api/access/register-face')
       .set(manager.headers)
       .send({
-        userId: clientB.user.id,
+        userId: clientB.id,
         embedding: makeEmbeddingWithSimilarity(faceA, 0.85),
       });
 
@@ -278,21 +426,29 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
     expect(collidingUpdateRes.body.success).toBe(false);
     expect(collidingUpdateRes.body.message).toMatch(/ya se encuentra registrado|otra cuenta/i);
 
-    // Verificar que el rostro original de B se mantiene intacto
     const { rows } = await pool.query(
       'SELECT embedding FROM client_facials WHERE user_id = $1',
-      [clientB.user.id]
+      [clientB.id]
     );
-    const savedB = typeof rows[0].embedding === 'string'
-      ? JSON.parse(rows[0].embedding)
-      : rows[0].embedding;
+    const savedB =
+      typeof rows[0].embedding === 'string'
+        ? JSON.parse(rows[0].embedding)
+        : rows[0].embedding;
     expect(savedB[0]).toBeCloseTo(faceB[0], 5);
   });
 
   it('CP-07: Múltiples rostros detectados simultáneamente en registro inicial no permiten guardar', async () => {
     const manager = await getManagerAuth();
-    const client = await createTestClientUser();
-    createdUsers.push(client.user);
+    const { user } = await createSpecifiedClientWithMembership({
+      firstName: 'Sofía',
+      lastName: 'Delgado Rey',
+      numeroDocumento: '73990011',
+      email: 'sofia.delgado.cp07@example.com',
+      phone: '987654319',
+      trackUser: (u) => createdUsers.push(u),
+      trackPlan: (id) => createdPlans.push(id),
+      trackMembership: (id) => createdMemberships.push(id),
+    });
 
     const multipleFacesPayload = [
       makeNormalizedEmbedding(701),
@@ -303,7 +459,7 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
       .post('/api/users/register-face')
       .set(manager.headers)
       .send({
-        userId: client.user.id,
+        userId: user.id,
         embedding: multipleFacesPayload,
       });
 
@@ -312,24 +468,29 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
 
     const { rows } = await pool.query(
       'SELECT user_id FROM client_facials WHERE user_id = $1',
-      [client.user.id]
+      [user.id]
     );
     expect(rows).toHaveLength(0);
   });
 
   it('CP-08: Múltiples rostros detectados simultáneamente en actualización no permiten sobrescribir', async () => {
     const manager = await getManagerAuth();
-    const client = await createTestClientUser();
-    createdUsers.push(client.user);
+    const { user } = await createSpecifiedClientWithMembership({
+      firstName: 'Renato',
+      lastName: 'Flores Silva',
+      numeroDocumento: '73001122',
+      email: 'renato.flores.cp08@example.com',
+      phone: '987654320',
+      trackUser: (u) => createdUsers.push(u),
+      trackPlan: (id) => createdPlans.push(id),
+      trackMembership: (id) => createdMemberships.push(id),
+    });
 
     const originalEmbedding = makeNormalizedEmbedding(801);
     const setupRes = await api
       .post('/api/access/register-face')
       .set(manager.headers)
-      .send({
-        userId: client.user.id,
-        embedding: originalEmbedding,
-      });
+      .send({ userId: user.id, embedding: originalEmbedding });
     expect(setupRes.status).toBe(200);
 
     const multipleFacesPayload = [
@@ -341,7 +502,7 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
       .post('/api/users/register-face')
       .set(manager.headers)
       .send({
-        userId: client.user.id,
+        userId: user.id,
         embedding: multipleFacesPayload,
       });
 
@@ -350,12 +511,13 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
 
     const { rows } = await pool.query(
       'SELECT embedding FROM client_facials WHERE user_id = $1',
-      [client.user.id]
+      [user.id]
     );
     expect(rows).toHaveLength(1);
-    const saved = typeof rows[0].embedding === 'string'
-      ? JSON.parse(rows[0].embedding)
-      : rows[0].embedding;
+    const saved =
+      typeof rows[0].embedding === 'string'
+        ? JSON.parse(rows[0].embedding)
+        : rows[0].embedding;
     expect(saved[0]).toBeCloseTo(originalEmbedding[0], 5);
   });
 });
