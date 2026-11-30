@@ -5,11 +5,10 @@ import { pool } from '../../../src/db/index.js';
 import { deleteMembershipById, insertMembership } from '../../../src/db/memberships.js';
 import { newId } from '../../../src/lib/id.js';
 import {
-    api,
-    closeDb,
-    createTestClientUser,
-    deleteTestUser,
-    getManagerAuth,
+  api,
+  closeDb,
+  deleteTestUser,
+  getManagerAuth,
 } from '../../helpers.js';
 
 function makeNormalizedEmbedding(seed = 1, dims = 128) {
@@ -45,23 +44,75 @@ async function getTableColumns(tableName) {
   return new Set(rows.map((r) => r.column_name));
 }
 
-async function ensurePlanId(trackPlan) {
-  const planCols = await getTableColumns('plans');
-  const activeFilter = planCols.has('is_active') ? 'WHERE is_active = true' : '';
-  const { rows } = await pool.query(`SELECT id FROM plans ${activeFilter} LIMIT 1`);
-  if (rows[0]?.id) return rows[0].id;
+async function cleanupUserByDocument(tipoDocumento, numeroDocumento) {
+  const { rows } = await pool.query(
+    `SELECT id FROM users WHERE tipo_documento = $1 AND numero_documento = $2`,
+    [tipoDocumento, numeroDocumento]
+  );
+  for (const row of rows) {
+    await pool.query('DELETE FROM attendances WHERE user_id = $1', [row.id]).catch(() => {});
+    await pool.query('DELETE FROM client_facials WHERE user_id = $1', [row.id]).catch(() => {});
+    await pool.query('DELETE FROM memberships WHERE user_id = $1', [row.id]).catch(() => {});
+    await deleteTestUser(row.id);
+  }
+}
 
+async function createSpecifiedClientWithMembership({
+  firstName,
+  lastName,
+  tipoDocumento = 'dni',
+  numeroDocumento,
+  email,
+  phone = '987654321',
+  dateOfBirth = '1995-03-15',
+  planName,
+  trackUser,
+  trackPlan,
+  trackMembership,
+}) {
+  await cleanupUserByDocument(tipoDocumento, numeroDocumento);
+
+  const regRes = await api.post('/api/auth/register').send({
+    email,
+    password: 'TestPassword123!',
+    first_name: firstName,
+    last_name: lastName,
+    tipo_documento: tipoDocumento,
+    numero_documento: numeroDocumento,
+    phone,
+    date_of_birth: dateOfBirth,
+    acceptTerms: true,
+  });
+
+  if (regRes.status !== 201 || !regRes.body.user) {
+    throw new Error(
+      `No se pudo crear cliente de prueba (${numeroDocumento}): ${regRes.status} ${JSON.stringify(regRes.body)}`
+    );
+  }
+
+  const user = regRes.body.user;
+  trackUser(user);
+
+  const planCols = await getTableColumns('plans');
   const planId = newId('pln');
   const cols = ['id'];
   const vals = [planId];
 
   if (planCols.has('name')) {
     cols.push('name');
-    vals.push(`Plan Test ${planId}`);
+    vals.push(planName || `Plan Mensual (${planId})`);
+  }
+  if (planCols.has('nivel_clases')) {
+    cols.push('nivel_clases');
+    vals.push('Básico');
+  }
+  if (planCols.has('description')) {
+    cols.push('description');
+    vals.push('Plan mensual activo para control de salida');
   }
   if (planCols.has('price')) {
     cols.push('price');
-    vals.push(50);
+    vals.push(80.0);
   }
   if (planCols.has('duration_days')) {
     cols.push('duration_days');
@@ -75,23 +126,20 @@ async function ensurePlanId(trackPlan) {
   const placeholders = vals.map((_, i) => `$${i + 1}`).join(', ');
   await pool.query(`INSERT INTO plans (${cols.join(', ')}) VALUES (${placeholders})`, vals);
   trackPlan(planId);
-  return planId;
-}
 
-async function grantActiveMembership(userId, trackMembership, trackPlan) {
-  const planId = await ensurePlanId(trackPlan);
   const membershipId = newId('mem');
   await insertMembership({
     id: membershipId,
-    userId,
+    userId: user.id,
     planId,
     durationDays: 30,
   });
   trackMembership(membershipId);
-  return membershipId;
+
+  return { user, planId, membershipId };
 }
 
-describe('HU-016 - Registrar salida del gimnasio (CP-01 a CP-05)', () => {
+describe('HU-016 - Registrar salida del gimnasio (CP-01 a CP-06)', () => {
   const createdUsers = [];
   const createdMemberships = [];
   const createdPlans = [];
@@ -120,21 +168,23 @@ describe('HU-016 - Registrar salida del gimnasio (CP-01 a CP-05)', () => {
     await closeDb();
   });
 
-  it('CP-01: Salida válida por documento cierra visita activa, muestra confirmación y reduce el aforo en 1', async () => {
+  it('CP-01: Salida válida por documento (DNI 40112233) cierra visita activa y reduce aforo en 1', async () => {
     const manager = await getManagerAuth();
-    const client = await createTestClientUser();
-    createdUsers.push(client.user);
-
-    const membershipId = await grantActiveMembership(
-      client.user.id,
-      (id) => createdMemberships.push(id),
-      (id) => createdPlans.push(id)
-    );
+    const { user, membershipId } = await createSpecifiedClientWithMembership({
+      firstName: 'Diego',
+      lastName: 'Ramos Soto',
+      numeroDocumento: '40112233',
+      email: 'diego.ramos.cp01@example.com',
+      phone: '987650101',
+      trackUser: (u) => createdUsers.push(u),
+      trackPlan: (id) => createdPlans.push(id),
+      trackMembership: (id) => createdMemberships.push(id),
+    });
 
     const attId = newId('att');
     await insertAttendance({
       id: attId,
-      userId: client.user.id,
+      userId: user.id,
       membershipId,
       registeredBy: manager.user?.id || null,
       entryMethod: 'acceso_manual',
@@ -146,15 +196,15 @@ describe('HU-016 - Registrar salida del gimnasio (CP-01 a CP-05)', () => {
       .post('/api/access/confirm-exit')
       .set(manager.headers)
       .send({
-        tipo_documento: client.tipo_documento,
-        numero_documento: client.numero_documento,
+        tipo_documento: 'dni',
+        numero_documento: '40112233',
       });
 
     expect(res.status).toBe(200);
     expect(res.body.success).toBe(true);
     expect(res.body.status).toBe('EXIT_REGISTERED');
     expect(res.body.message).toBeTruthy();
-    expect(res.body.client?.id).toBe(client.user.id);
+    expect(res.body.client?.id).toBe(user.id);
     expect(res.body.attendance?.id).toBe(attId);
     expect(res.body.attendance?.exitedAt).toBeTruthy();
 
@@ -165,28 +215,30 @@ describe('HU-016 - Registrar salida del gimnasio (CP-01 a CP-05)', () => {
     expect(capacityAfter.currentOccupancy).toBe(Math.max(0, capacityBefore.currentOccupancy - 1));
   });
 
-  it('CP-02: Salida válida por reconocimiento facial identifica cliente con membresía y registro facial y reduce aforo en 1', async () => {
+  it('CP-02: Salida válida por reconocimiento facial identifica cliente y reduce aforo en 1', async () => {
     const manager = await getManagerAuth();
-    const client = await createTestClientUser();
-    createdUsers.push(client.user);
-
-    const membershipId = await grantActiveMembership(
-      client.user.id,
-      (id) => createdMemberships.push(id),
-      (id) => createdPlans.push(id)
-    );
+    const { user, membershipId } = await createSpecifiedClientWithMembership({
+      firstName: 'Valeria',
+      lastName: 'Nuñez Paz',
+      numeroDocumento: '40223344',
+      email: 'valeria.nunez.cp02@example.com',
+      phone: '987650102',
+      trackUser: (u) => createdUsers.push(u),
+      trackPlan: (id) => createdPlans.push(id),
+      trackMembership: (id) => createdMemberships.push(id),
+    });
 
     const faceEmbedding = makeNormalizedEmbedding(404);
     const regFace = await api
       .post('/api/access/register-face')
       .set(manager.headers)
-      .send({ userId: client.user.id, embedding: faceEmbedding });
+      .send({ userId: user.id, embedding: faceEmbedding });
     expect(regFace.status).toBe(200);
 
     const attId = newId('att');
     await insertAttendance({
       id: attId,
-      userId: client.user.id,
+      userId: user.id,
       membershipId,
       registeredBy: manager.user?.id || null,
       entryMethod: 'facial',
@@ -198,7 +250,7 @@ describe('HU-016 - Registrar salida del gimnasio (CP-01 a CP-05)', () => {
       .set(manager.headers)
       .send({ faceEmbedding });
     expect(identifyRes.status).toBe(200);
-    expect(identifyRes.body.client?.id).toBe(client.user.id);
+    expect(identifyRes.body.client?.id).toBe(user.id);
 
     const capacityBefore = await getCapacityStatus();
     const exitRes = await api
@@ -216,18 +268,26 @@ describe('HU-016 - Registrar salida del gimnasio (CP-01 a CP-05)', () => {
     expect(capacityAfter.currentOccupancy).toBe(Math.max(0, capacityBefore.currentOccupancy - 1));
   });
 
-  it('CP-03: Salida sin ingreso previo activo hoy deniega el registro y no modifica el aforo', async () => {
+  it('CP-03: Salida por documento (DNI 40334455) sin ingreso previo activo deniega y no altera aforo', async () => {
     const manager = await getManagerAuth();
-    const client = await createTestClientUser();
-    createdUsers.push(client.user);
+    await createSpecifiedClientWithMembership({
+      firstName: 'Marco',
+      lastName: 'Silva Vera',
+      numeroDocumento: '40334455',
+      email: 'marco.silva.cp03@example.com',
+      phone: '987650103',
+      trackUser: (u) => createdUsers.push(u),
+      trackPlan: (id) => createdPlans.push(id),
+      trackMembership: (id) => createdMemberships.push(id),
+    });
 
     const capacityBefore = await getCapacityStatus();
     const res = await api
       .post('/api/access/confirm-exit')
       .set(manager.headers)
       .send({
-        tipo_documento: client.tipo_documento,
-        numero_documento: client.numero_documento,
+        tipo_documento: 'dni',
+        numero_documento: '40334455',
       });
 
     expect(res.status).toBe(409);
@@ -239,8 +299,51 @@ describe('HU-016 - Registrar salida del gimnasio (CP-01 a CP-05)', () => {
     expect(capacityAfter.currentOccupancy).toBe(capacityBefore.currentOccupancy);
   });
 
-  it('CP-04: Cliente no encontrado impide registrar la salida y muestra mensaje correspondiente', async () => {
+  it('CP-04: Salida por reconocimiento facial sin ingreso previo activo deniega y no altera aforo', async () => {
     const manager = await getManagerAuth();
+    const { user } = await createSpecifiedClientWithMembership({
+      firstName: 'Lucía',
+      lastName: 'Vega Díaz',
+      numeroDocumento: '40445566',
+      email: 'lucia.vega.cp04@example.com',
+      phone: '987650104',
+      trackUser: (u) => createdUsers.push(u),
+      trackPlan: (id) => createdPlans.push(id),
+      trackMembership: (id) => createdMemberships.push(id),
+    });
+
+    const faceEmbedding = makeNormalizedEmbedding(414);
+    const regFace = await api
+      .post('/api/access/register-face')
+      .set(manager.headers)
+      .send({ userId: user.id, embedding: faceEmbedding });
+    expect(regFace.status).toBe(200);
+
+    const identifyRes = await api
+      .post('/api/access/identify-face')
+      .set(manager.headers)
+      .send({ faceEmbedding });
+    expect(identifyRes.status).toBe(200);
+    expect(identifyRes.body.client?.id).toBe(user.id);
+
+    const capacityBefore = await getCapacityStatus();
+    const exitRes = await api
+      .post('/api/access/confirm-exit')
+      .set(manager.headers)
+      .send({ userId: identifyRes.body.client.id });
+
+    expect(exitRes.status).toBe(409);
+    expect(exitRes.body.success).toBe(false);
+    expect(exitRes.body.code).toBe('NO_OPEN_ENTRY');
+    expect(exitRes.body.error).toBeTruthy();
+
+    const capacityAfter = await getCapacityStatus();
+    expect(capacityAfter.currentOccupancy).toBe(capacityBefore.currentOccupancy);
+  });
+
+  it('CP-05: Documento no encontrado (DNI 99999999) impide registrar salida y muestra mensaje', async () => {
+    const manager = await getManagerAuth();
+    await cleanupUserByDocument('dni', '99999999');
 
     const notFoundRes = await api
       .post('/api/access/confirm-exit')
@@ -253,22 +356,24 @@ describe('HU-016 - Registrar salida del gimnasio (CP-01 a CP-05)', () => {
     expect(notFoundRes.body.error).toBeTruthy();
   });
 
-  it('CP-05: Rostro no reconocido rechaza la salida, muestra mensaje y mantiene el aforo intacto', async () => {
+  it('CP-06: Rostro no reconocido rechaza la salida, muestra mensaje y mantiene el aforo intacto', async () => {
     const manager = await getManagerAuth();
-    const client = await createTestClientUser();
-    createdUsers.push(client.user);
-
-    await grantActiveMembership(
-      client.user.id,
-      (id) => createdMemberships.push(id),
-      (id) => createdPlans.push(id)
-    );
+    const { user } = await createSpecifiedClientWithMembership({
+      firstName: 'Lucía',
+      lastName: 'Vega Díaz',
+      numeroDocumento: '40445566',
+      email: 'lucia.vega.cp06@example.com',
+      phone: '987650104',
+      trackUser: (u) => createdUsers.push(u),
+      trackPlan: (id) => createdPlans.push(id),
+      trackMembership: (id) => createdMemberships.push(id),
+    });
 
     const registeredEmbedding = makeNormalizedEmbedding(505);
     const regFace = await api
       .post('/api/access/register-face')
       .set(manager.headers)
-      .send({ userId: client.user.id, embedding: registeredEmbedding });
+      .send({ userId: user.id, embedding: registeredEmbedding });
     expect(regFace.status).toBe(200);
 
     const unknownEmbedding = makeEmbeddingWithSimilarity(registeredEmbedding, 0.25);
