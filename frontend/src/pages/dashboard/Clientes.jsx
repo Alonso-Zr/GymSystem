@@ -160,8 +160,8 @@ export default function Clientes() {
               <option value="WITHOUT_MEMBERSHIP">Sin membresía</option>
             </select>
 
-            {/* Botón Cobrar en Efectivo */}
-            {canManageClients && (
+            {/* Botón Cobrar en Efectivo (solo Recepcionista) */}
+            {canCreateClients && (
               <button
                 type="button"
                 onClick={() => {
@@ -324,20 +324,22 @@ export default function Clientes() {
       />
 
       {/* Modal de Cobro Presencial en Efectivo */}
-      <CashPaymentModal
-        isOpen={showCashModal}
-        onClose={() => {
-          setShowCashModal(false);
-          setCashPreselectedClientId(null);
-        }}
-        onSuccess={(data) => {
-          fetchData();
-          setSuccessPaymentData(data);
-        }}
-        plans={plans}
-        memberships={memberships}
-        preselectedClientId={cashPreselectedClientId}
-      />
+      {canCreateClients && (
+        <CashPaymentModal
+          isOpen={showCashModal}
+          onClose={() => {
+            setShowCashModal(false);
+            setCashPreselectedClientId(null);
+          }}
+          onSuccess={(data) => {
+            fetchData();
+            setSuccessPaymentData(data);
+          }}
+          plans={plans}
+          memberships={memberships}
+          preselectedClientId={cashPreselectedClientId}
+        />
+      )}
 
       {/* Modal de Comprobante Emitido */}
       <PaymentSuccessModal

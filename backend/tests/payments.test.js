@@ -4,6 +4,8 @@ import { pool } from '../src/db/index.js';
 
 describe('Payments Endpoints (/api/payments)', () => {
   let managerHeaders;
+  let receptionistHeaders;
+  let receptionistUser;
   let clientHeaders;
   let clientUser;
   let testPlan;
@@ -11,6 +13,23 @@ describe('Payments Endpoints (/api/payments)', () => {
   beforeAll(async () => {
     const managerAuth = await getManagerAuth();
     managerHeaders = managerAuth.headers;
+
+    const recepEmail = `recep_pay_${Date.now()}@gymtest.com`;
+    const recepPass = 'TestPassword123!';
+    const recepDni = String(Math.floor(10000000 + Math.random() * 90000000));
+    const recepCreate = await api.post('/api/users').set(managerHeaders).send({
+      email: recepEmail,
+      password: recepPass,
+      first_name: 'Recep',
+      last_name: 'Payments',
+      tipo_documento: 'dni',
+      numero_documento: recepDni,
+      date_of_birth: '1995-05-10',
+      role: 'RECEPTIONIST',
+    });
+    receptionistUser = recepCreate.body.user;
+    const recepLogin = await api.post('/api/auth/login').send({ email: recepEmail, password: recepPass });
+    receptionistHeaders = { Authorization: `Bearer ${recepLogin.body.access_token}` };
 
     clientUser = await createTestClientUser();
     clientHeaders = clientUser.headers;
@@ -32,6 +51,9 @@ describe('Payments Endpoints (/api/payments)', () => {
       await pool.query('DELETE FROM payments WHERE user_id = $1', [clientUser.user.id]);
       await pool.query('DELETE FROM memberships WHERE user_id = $1', [clientUser.user.id]);
       await deleteTestUser(clientUser.user.id);
+    }
+    if (receptionistUser?.id) {
+      await deleteTestUser(receptionistUser.id);
     }
     if (testPlan?.id) {
       await pool.query('DELETE FROM invoices WHERE payment_id IN (SELECT id FROM payments WHERE plan_id = $1)', [testPlan.id]);
@@ -125,31 +147,40 @@ describe('Payments Endpoints (/api/payments)', () => {
       expect(res.status).toBe(401);
     });
 
-    it('Rechaza a usuarios con rol CLIENT (403)', async () => {
-      const res = await api
+    it('Rechaza a usuarios con rol CLIENT o MANAGER (403, solo RECEPTIONIST)', async () => {
+      const clientRes = await api
         .post('/api/payments/cash-charge')
         .set(clientHeaders)
         .send({
           client_id: clientUser.user.id,
           plan_id: testPlan.id,
         });
-      expect(res.status).toBe(403);
+      expect(clientRes.status).toBe(403);
+
+      const managerRes = await api
+        .post('/api/payments/cash-charge')
+        .set(managerHeaders)
+        .send({
+          client_id: clientUser.user.id,
+          plan_id: testPlan.id,
+        });
+      expect(managerRes.status).toBe(403);
     });
 
     it('Rechaza si falta el client_id o plan_id (400)', async () => {
       const res = await api
         .post('/api/payments/cash-charge')
-        .set(managerHeaders)
+        .set(receptionistHeaders)
         .send({
           client_id: clientUser.user.id,
         });
       expect(res.status).toBe(400);
     });
 
-    it('Permite al personal (MANAGER) registrar un cobro en efectivo y activa membresía (201)', async () => {
+    it('Permite a la recepcionista (RECEPTIONIST) registrar un cobro en efectivo y activa membresía (201)', async () => {
       const res = await api
         .post('/api/payments/cash-charge')
-        .set(managerHeaders)
+        .set(receptionistHeaders)
         .send({
           client_id: clientUser.user.id,
           plan_id: testPlan.id,
@@ -173,7 +204,7 @@ describe('Payments Endpoints (/api/payments)', () => {
     it('Rechaza con 409 si el cliente ya cuenta con membresía activa (prevención anti-duplicados)', async () => {
       const res = await api
         .post('/api/payments/cash-charge')
-        .set(managerHeaders)
+        .set(receptionistHeaders)
         .send({
           client_id: clientUser.user.id,
           plan_id: testPlan.id,
