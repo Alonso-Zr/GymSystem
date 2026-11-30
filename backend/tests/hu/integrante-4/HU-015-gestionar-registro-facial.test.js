@@ -42,6 +42,31 @@ async function getTableColumns(tableName) {
   return new Set(rows.map((r) => r.column_name));
 }
 
+async function resolveValidNivelClases() {
+  const { rows } = await pool.query(
+    `SELECT pg_get_constraintdef(c.oid) AS def
+     FROM pg_constraint c
+     JOIN pg_class t ON c.conrelid = t.oid
+     JOIN pg_namespace n ON t.relnamespace = n.oid
+     WHERE n.nspname = 'public'
+       AND t.relname = 'plans'
+       AND c.conname = 'plans_nivel_clases_check'`
+  );
+
+  const def = rows[0]?.def || '';
+  const matches = [...def.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+
+  if (matches.length > 0) {
+    const preferred = ['Basico', 'basico', 'BASICO', 'Básico', 'Intermedio', 'Avanzado'];
+    for (const candidate of preferred) {
+      if (matches.includes(candidate)) return candidate;
+    }
+    return matches[0];
+  }
+
+  return 'Basico';
+}
+
 async function cleanupUserByDocument(tipoDocumento, numeroDocumento) {
   const { rows } = await pool.query(
     `SELECT id FROM users WHERE tipo_documento = $1 AND numero_documento = $2`,
@@ -52,6 +77,34 @@ async function cleanupUserByDocument(tipoDocumento, numeroDocumento) {
     await pool.query('DELETE FROM client_facials WHERE user_id = $1', [row.id]).catch(() => {});
     await pool.query('DELETE FROM memberships WHERE user_id = $1', [row.id]).catch(() => {});
     await deleteTestUser(row.id);
+  }
+}
+
+async function cleanupTestEntities({ users = [], memberships = [], plans = [] }) {
+  for (const user of users) {
+    const userId = typeof user === 'string' ? user : user?.id;
+    if (!userId) continue;
+    await pool.query('DELETE FROM attendances WHERE user_id = $1', [userId]).catch(() => {});
+    await pool.query('DELETE FROM client_facials WHERE user_id = $1', [userId]).catch(() => {});
+  }
+
+  for (const membershipId of memberships) {
+    if (!membershipId) continue;
+    await deleteMembershipById(membershipId).catch(() => {});
+    await pool.query('DELETE FROM memberships WHERE id = $1', [membershipId]).catch(() => {});
+  }
+
+  for (const user of users) {
+    await deleteTestUser(user).catch(() => {});
+    const userId = typeof user === 'string' ? user : user?.id;
+    if (userId) {
+      await pool.query('DELETE FROM users WHERE id = $1', [userId]).catch(() => {});
+    }
+  }
+
+  for (const planId of plans) {
+    if (!planId) continue;
+    await pool.query('DELETE FROM plans WHERE id = $1', [planId]).catch(() => {});
   }
 }
 
@@ -102,11 +155,11 @@ async function createSpecifiedClientWithMembership({
   }
   if (planCols.has('nivel_clases')) {
     cols.push('nivel_clases');
-    vals.push('Básico');
+    vals.push(await resolveValidNivelClases());
   }
   if (planCols.has('description')) {
     cols.push('description');
-    vals.push('Plan mensual con acceso general a sala de máquinas y clases');
+    vals.push('Plan mensual con acceso general');
   }
   if (planCols.has('price')) {
     cols.push('price');
@@ -143,21 +196,23 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
   const createdPlans = [];
 
   afterEach(async () => {
-    for (const user of createdUsers) {
-      await pool.query('DELETE FROM client_facials WHERE user_id = $1', [user.id]).catch(() => {});
-    }
-    while (createdMemberships.length > 0) {
-      await deleteMembershipById(createdMemberships.pop()).catch(() => {});
-    }
-    while (createdUsers.length > 0) {
-      await deleteTestUser(createdUsers.pop());
-    }
-    while (createdPlans.length > 0) {
-      await pool.query('DELETE FROM plans WHERE id = $1', [createdPlans.pop()]).catch(() => {});
-    }
+    const usersBatch = createdUsers.splice(0, createdUsers.length);
+    const membershipsBatch = createdMemberships.splice(0, createdMemberships.length);
+    const plansBatch = createdPlans.splice(0, createdPlans.length);
+
+    await cleanupTestEntities({
+      users: usersBatch,
+      memberships: membershipsBatch,
+      plans: plansBatch,
+    });
   });
 
   afterAll(async () => {
+    await cleanupTestEntities({
+      users: createdUsers.splice(0, createdUsers.length),
+      memberships: createdMemberships.splice(0, createdMemberships.length),
+      plans: createdPlans.splice(0, createdPlans.length),
+    });
     await closeDb();
   });
 
@@ -167,7 +222,7 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
       firstName: 'Valeria',
       lastName: 'Mendoza Cruz',
       numeroDocumento: '73112233',
-      email: 'valeria.mendoza.cp01@example.com',
+      email: 'valeria.mendoza@example.com',
       phone: '987654311',
       trackUser: (u) => createdUsers.push(u),
       trackPlan: (id) => createdPlans.push(id),
@@ -210,7 +265,7 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
       firstName: 'Mateo',
       lastName: 'Salazar Ríos',
       numeroDocumento: '73223344',
-      email: 'mateo.salazar.cp02@example.com',
+      email: 'mateo.salazar@example.com',
       phone: '987654312',
       trackUser: (u) => createdUsers.push(u),
       trackPlan: (id) => createdPlans.push(id),
@@ -251,7 +306,7 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
       firstName: 'Camila',
       lastName: 'Vargas León',
       numeroDocumento: '73334455',
-      email: 'camila.vargas.cp03@example.com',
+      email: 'camila.vargas@example.com',
       phone: '987654313',
       trackUser: (u) => createdUsers.push(u),
       trackPlan: (id) => createdPlans.push(id),
@@ -285,7 +340,7 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
       firstName: 'Diego',
       lastName: 'Castillo Mora',
       numeroDocumento: '73445566',
-      email: 'diego.castillo.cp04@example.com',
+      email: 'diego.castillo@example.com',
       phone: '987654314',
       trackUser: (u) => createdUsers.push(u),
       trackPlan: (id) => createdPlans.push(id),
@@ -326,7 +381,7 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
       firstName: 'Lucía',
       lastName: 'Paredes Gil',
       numeroDocumento: '73556677',
-      email: 'lucia.paredes.cp05@example.com',
+      email: 'lucia.paredes@example.com',
       phone: '987654315',
       trackUser: (u) => createdUsers.push(u),
       trackPlan: (id) => createdPlans.push(id),
@@ -337,7 +392,7 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
       firstName: 'Andrés',
       lastName: 'Quispe Luna',
       numeroDocumento: '73667788',
-      email: 'andres.quispe.cp05@example.com',
+      email: 'andres.quispe@example.com',
       phone: '987654316',
       trackUser: (u) => createdUsers.push(u),
       trackPlan: (id) => createdPlans.push(id),
@@ -375,7 +430,7 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
       firstName: 'Elena',
       lastName: 'Navarro Paz',
       numeroDocumento: '73778899',
-      email: 'elena.navarro.cp06@example.com',
+      email: 'elena.navarro@example.com',
       phone: '987654317',
       trackUser: (u) => createdUsers.push(u),
       trackPlan: (id) => createdPlans.push(id),
@@ -386,7 +441,7 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
       firstName: 'Jorge',
       lastName: 'Huamán Cruz',
       numeroDocumento: '73889900',
-      email: 'jorge.huaman.cp06@example.com',
+      email: 'jorge.huaman@example.com',
       phone: '987654318',
       trackUser: (u) => createdUsers.push(u),
       trackPlan: (id) => createdPlans.push(id),
@@ -443,7 +498,7 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
       firstName: 'Sofía',
       lastName: 'Delgado Rey',
       numeroDocumento: '73990011',
-      email: 'sofia.delgado.cp07@example.com',
+      email: 'sofia.delgado@example.com',
       phone: '987654319',
       trackUser: (u) => createdUsers.push(u),
       trackPlan: (id) => createdPlans.push(id),
@@ -479,7 +534,7 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
       firstName: 'Renato',
       lastName: 'Flores Silva',
       numeroDocumento: '73001122',
-      email: 'renato.flores.cp08@example.com',
+      email: 'renato.flores@example.com',
       phone: '987654320',
       trackUser: (u) => createdUsers.push(u),
       trackPlan: (id) => createdPlans.push(id),

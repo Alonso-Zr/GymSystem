@@ -53,6 +53,31 @@ async function getTableColumns(tableName) {
   return new Set(rows.map((r) => r.column_name));
 }
 
+async function resolveValidNivelClases() {
+  const { rows } = await pool.query(
+    `SELECT pg_get_constraintdef(c.oid) AS def
+     FROM pg_constraint c
+     JOIN pg_class t ON c.conrelid = t.oid
+     JOIN pg_namespace n ON t.relnamespace = n.oid
+     WHERE n.nspname = 'public'
+       AND t.relname = 'plans'
+       AND c.conname = 'plans_nivel_clases_check'`
+  );
+
+  const def = rows[0]?.def || '';
+  const matches = [...def.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+
+  if (matches.length > 0) {
+    const preferred = ['Basico', 'basico', 'BASICO', 'Básico', 'Intermedio', 'Avanzado'];
+    for (const candidate of preferred) {
+      if (matches.includes(candidate)) return candidate;
+    }
+    return matches[0];
+  }
+
+  return 'Basico';
+}
+
 async function cleanupUserByDocument(tipoDocumento, numeroDocumento) {
   const { rows } = await pool.query(
     `SELECT id FROM users WHERE tipo_documento = $1 AND numero_documento = $2`,
@@ -63,6 +88,49 @@ async function cleanupUserByDocument(tipoDocumento, numeroDocumento) {
     await pool.query('DELETE FROM client_facials WHERE user_id = $1', [row.id]).catch(() => {});
     await pool.query('DELETE FROM memberships WHERE user_id = $1', [row.id]).catch(() => {});
     await deleteTestUser(row.id);
+  }
+}
+
+async function cleanupTestEntities({
+  users = [],
+  memberships = [],
+  plans = [],
+  attendanceIds = [],
+  maxCapacityToRestore = null,
+}) {
+  for (const attId of attendanceIds) {
+    if (!attId) continue;
+    await pool.query('DELETE FROM attendances WHERE id = $1', [attId]).catch(() => {});
+  }
+
+  for (const user of users) {
+    const userId = typeof user === 'string' ? user : user?.id;
+    if (!userId) continue;
+    await pool.query('DELETE FROM attendances WHERE user_id = $1', [userId]).catch(() => {});
+    await pool.query('DELETE FROM client_facials WHERE user_id = $1', [userId]).catch(() => {});
+  }
+
+  for (const membershipId of memberships) {
+    if (!membershipId) continue;
+    await deleteMembershipById(membershipId).catch(() => {});
+    await pool.query('DELETE FROM memberships WHERE id = $1', [membershipId]).catch(() => {});
+  }
+
+  for (const user of users) {
+    await deleteTestUser(user).catch(() => {});
+    const userId = typeof user === 'string' ? user : user?.id;
+    if (userId) {
+      await pool.query('DELETE FROM users WHERE id = $1', [userId]).catch(() => {});
+    }
+  }
+
+  for (const planId of plans) {
+    if (!planId) continue;
+    await pool.query('DELETE FROM plans WHERE id = $1', [planId]).catch(() => {});
+  }
+
+  if (maxCapacityToRestore !== null) {
+    await updateMaxCapacity(maxCapacityToRestore).catch(() => {});
   }
 }
 
@@ -101,8 +169,8 @@ async function createSpecifiedClient({
 }
 
 async function createSpecifiedPlan({
-  name = 'Plan Mensual',
-  nivelClases = 'Básico',
+  name,
+  nivelClases,
   description = 'Acceso general a sala de máquinas y clases grupales',
   price = 80.0,
   durationDays = 30,
@@ -115,11 +183,11 @@ async function createSpecifiedPlan({
 
   if (planCols.has('name')) {
     cols.push('name');
-    vals.push(name);
+    vals.push(name || `Plan Mensual (${planId})`);
   }
   if (planCols.has('nivel_clases')) {
     cols.push('nivel_clases');
-    vals.push(nivelClases);
+    vals.push(nivelClases || (await resolveValidNivelClases()));
   }
   if (planCols.has('description')) {
     cols.push('description');
@@ -185,29 +253,29 @@ describe('HU-014 - Validar ingreso al gimnasio (CP-01 a CP-07)', () => {
   let originalMaxCapacity = null;
 
   afterEach(async () => {
-    while (createdAttendanceIds.length > 0) {
-      await pool.query('DELETE FROM attendances WHERE id = $1', [createdAttendanceIds.pop()]).catch(() => {});
-    }
-    for (const user of createdUsers) {
-      await pool.query('DELETE FROM attendances WHERE user_id = $1', [user.id]).catch(() => {});
-      await pool.query('DELETE FROM client_facials WHERE user_id = $1', [user.id]).catch(() => {});
-    }
-    while (createdMemberships.length > 0) {
-      await deleteMembershipById(createdMemberships.pop()).catch(() => {});
-    }
-    while (createdUsers.length > 0) {
-      await deleteTestUser(createdUsers.pop());
-    }
-    while (createdPlans.length > 0) {
-      await pool.query('DELETE FROM plans WHERE id = $1', [createdPlans.pop()]).catch(() => {});
-    }
-    if (originalMaxCapacity !== null) {
-      await updateMaxCapacity(originalMaxCapacity).catch(() => {});
-      originalMaxCapacity = null;
-    }
+    const capToRestore = originalMaxCapacity;
+    originalMaxCapacity = null;
+
+    await cleanupTestEntities({
+      attendanceIds: createdAttendanceIds.splice(0, createdAttendanceIds.length),
+      users: createdUsers.splice(0, createdUsers.length),
+      memberships: createdMemberships.splice(0, createdMemberships.length),
+      plans: createdPlans.splice(0, createdPlans.length),
+      maxCapacityToRestore: capToRestore,
+    });
   });
 
   afterAll(async () => {
+    const capToRestore = originalMaxCapacity;
+    originalMaxCapacity = null;
+
+    await cleanupTestEntities({
+      attendanceIds: createdAttendanceIds.splice(0, createdAttendanceIds.length),
+      users: createdUsers.splice(0, createdUsers.length),
+      memberships: createdMemberships.splice(0, createdMemberships.length),
+      plans: createdPlans.splice(0, createdPlans.length),
+      maxCapacityToRestore: capToRestore,
+    });
     await closeDb();
   });
 
@@ -225,8 +293,6 @@ describe('HU-014 - Validar ingreso al gimnasio (CP-01 a CP-07)', () => {
     });
 
     const planId = await createSpecifiedPlan({
-      name: 'Plan Mensual',
-      nivelClases: 'Básico',
       description: 'Plan mensual con acceso completo a sala de máquinas',
       price: 80.0,
       durationDays: 30,
@@ -284,8 +350,6 @@ describe('HU-014 - Validar ingreso al gimnasio (CP-01 a CP-07)', () => {
     });
 
     const planId = await createSpecifiedPlan({
-      name: 'Plan Mensual',
-      nivelClases: 'Básico',
       description: 'Plan mensual con acceso completo a sala de máquinas',
       price: 80.0,
       durationDays: 30,
@@ -367,8 +431,6 @@ describe('HU-014 - Validar ingreso al gimnasio (CP-01 a CP-07)', () => {
     });
 
     const planId = await createSpecifiedPlan({
-      name: 'Plan Mensual',
-      nivelClases: 'Básico',
       description: 'Plan mensual vencido para prueba de validación',
       price: 80.0,
       durationDays: 30,
@@ -415,8 +477,6 @@ describe('HU-014 - Validar ingreso al gimnasio (CP-01 a CP-07)', () => {
     });
 
     const planId = await createSpecifiedPlan({
-      name: 'Plan Mensual',
-      nivelClases: 'Básico',
       description: 'Plan mensual activo',
       price: 80.0,
       durationDays: 30,
@@ -474,8 +534,6 @@ describe('HU-014 - Validar ingreso al gimnasio (CP-01 a CP-07)', () => {
     });
 
     const planId = await createSpecifiedPlan({
-      name: 'Plan Mensual',
-      nivelClases: 'Básico',
       description: 'Plan mensual activo',
       price: 80.0,
       durationDays: 30,
@@ -550,8 +608,6 @@ describe('HU-014 - Validar ingreso al gimnasio (CP-01 a CP-07)', () => {
     });
 
     const planId = await createSpecifiedPlan({
-      name: 'Plan Mensual',
-      nivelClases: 'Básico',
       description: 'Plan mensual activo',
       price: 80.0,
       durationDays: 30,
