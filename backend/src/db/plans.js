@@ -6,13 +6,24 @@ const COLUMNS = `id, name, description, price::float8 AS price,
 
 const UPDATABLE = ['name', 'description', 'price', 'duration_days', 'nivel_clases', 'is_active'];
 
-export const listPlans = async ({ onlyActive }) => {
+export const listPlans = async ({ onlyActive, includeEnrollmentCount = false }) => {
+  const extraCol = includeEnrollmentCount
+    ? `, (SELECT COUNT(*)::int FROM memberships m WHERE m.plan_id = plans.id AND m.status = 'ACTIVE') AS active_enrollments_count`
+    : '';
   const { rows } = await pool.query(
-    `SELECT ${COLUMNS} FROM plans
+    `SELECT ${COLUMNS}${extraCol} FROM plans
      ${onlyActive ? 'WHERE is_active = true' : ''}
      ORDER BY price ASC`
   );
   return rows;
+};
+
+export const countActiveMembershipsByPlan = async (planId) => {
+  const { rows } = await pool.query(
+    `SELECT COUNT(*)::int AS total FROM memberships WHERE plan_id = $1 AND status = 'ACTIVE'`,
+    [planId]
+  );
+  return rows[0]?.total || 0;
 };
 
 export const findPlanById = async (id) => {

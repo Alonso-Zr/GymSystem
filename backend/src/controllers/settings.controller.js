@@ -6,48 +6,44 @@ import {
 } from '../db/settings.js';
 
 const timeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Formato de hora inválido (HH:MM)');
+const MIN_OPENING_MINUTES = 4 * 60;
 
-const baseSettingsSchema = z
-  .object({
+function toMinutes(hhmm) {
+  const [h, m] = String(hhmm).split(':').map(Number);
+  return h * 60 + m;
+}
+
+const applyScheduleRefinements = (schema) =>
+  schema
+    .refine((data) => data.closingTime > data.openingTime, {
+      message: 'La hora de cierre debe ser posterior a la hora de apertura',
+      path: ['closingTime'],
+    })
+    .refine((data) => toMinutes(data.closingTime) - toMinutes(data.openingTime) >= MIN_OPENING_MINUTES, {
+      message: 'El horario de atención debe tener una duración mínima de 4 horas',
+      path: ['closingTime'],
+    });
+
+const baseSettingsSchema = applyScheduleRefinements(
+  z.object({
     maxCapacity: z.coerce.number().int().min(1, 'El aforo máximo debe ser al menos 1').max(5000),
     totalRooms: z.coerce.number().int().min(1, 'Debe haber al menos 1 sala').max(50),
     openingTime: timeSchema,
     closingTime: timeSchema,
   })
-  .refine((data) => data.closingTime > data.openingTime, {
-    message: 'La hora de cierre debe ser posterior a la hora de apertura',
-    path: ['closingTime'],
-  });
+);
 
-const onboardingSchema = baseSettingsSchema.safeExtend
-  ? z
-      .object({
-        acceptTerms: z.literal(true, {
-          errorMap: () => ({ message: 'Debes aceptar los términos y condiciones para continuar' }),
-        }),
-        maxCapacity: z.coerce.number().int().min(1, 'El aforo máximo debe ser al menos 1').max(5000),
-        totalRooms: z.coerce.number().int().min(1, 'Debe haber al menos 1 sala').max(50),
-        openingTime: timeSchema,
-        closingTime: timeSchema,
-      })
-      .refine((data) => data.closingTime > data.openingTime, {
-        message: 'La hora de cierre debe ser posterior a la hora de apertura',
-        path: ['closingTime'],
-      })
-  : z
-      .object({
-        acceptTerms: z.literal(true, {
-          errorMap: () => ({ message: 'Debes aceptar los términos y condiciones para continuar' }),
-        }),
-        maxCapacity: z.coerce.number().int().min(1, 'El aforo máximo debe ser al menos 1').max(5000),
-        totalRooms: z.coerce.number().int().min(1, 'Debe haber al menos 1 sala').max(50),
-        openingTime: timeSchema,
-        closingTime: timeSchema,
-      })
-      .refine((data) => data.closingTime > data.openingTime, {
-        message: 'La hora de cierre debe ser posterior a la hora de apertura',
-        path: ['closingTime'],
-      });
+const onboardingSchema = applyScheduleRefinements(
+  z.object({
+    acceptTerms: z.literal(true, {
+      errorMap: () => ({ message: 'Debes aceptar los términos y condiciones para continuar' }),
+    }),
+    maxCapacity: z.coerce.number().int().min(1, 'El aforo máximo debe ser al menos 1').max(5000),
+    totalRooms: z.coerce.number().int().min(1, 'Debe haber al menos 1 sala').max(50),
+    openingTime: timeSchema,
+    closingTime: timeSchema,
+  })
+);
 
 export const fetchSettings = async (req, res) => {
   const settings = await getGymSettings();

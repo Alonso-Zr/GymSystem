@@ -257,4 +257,65 @@ describe('Plans Endpoints (/api/plans)', () => {
       expect(res.status).toBe(404);
     });
   });
+
+  describe('Restricción de edición con clientes inscritos', () => {
+    it('Rechaza con 409 editar condiciones de un plan con membresía ACTIVE, pero permite activarlo/desactivarlo (200)', async () => {
+      const planName = `Plan Inscrito ${Date.now()}`;
+      const created = await api.post('/api/plans').set(managerHeaders).send({
+        name: planName,
+        description: 'Plan con cliente activo',
+        price: 120,
+        duration_days: 30,
+        nivel_clases: 'basicas',
+        is_active: true,
+      });
+      expect(created.status).toBe(201);
+      const planId = created.body.plan.id;
+      createdPlanIds.push(planId);
+
+      // Crear una membresía ACTIVE asociada al plan
+      const memId = `MEM-PLAN-${Date.now()}`;
+      await pool.query(
+        `INSERT INTO memberships (id, user_id, plan_id, status, start_date, end_date)
+         VALUES ($1, $2, $3, 'ACTIVE', CURRENT_DATE, CURRENT_DATE + INTERVAL '30 days')`,
+        [memId, clientUser.user.id, planId]
+      );
+
+      // 1. Admin list refleja active_enrollments_count = 1
+      const adminList = await api.get('/api/plans/all').set(managerHeaders);
+      expect(adminList.status).toBe(200);
+      const listedPlan = adminList.body.plans.find((p) => p.id === planId);
+      expect(listedPlan.active_enrollments_count).toBe(1);
+
+      // 2. Intentar modificar precio o nombre -> 409
+      const editPrice = await api
+        .patch(`/api/plans/${planId}`)
+        .set(managerHeaders)
+        .send({
+          name: planName,
+          description: 'Plan con cliente activo',
+          price: 150,
+          duration_days: 30,
+          nivel_clases: 'basicas',
+          is_active: true,
+        });
+      expect(editPrice.status).toBe(409);
+      expect(editPrice.body.error).toMatch(/clientes inscritos/i);
+
+      // 3. Desactivar (is_active: false) sin cambiar condiciones -> 200
+      const deactivate = await api
+        .patch(`/api/plans/${planId}`)
+        .set(managerHeaders)
+        .send({
+          name: planName,
+          description: 'Plan con cliente activo',
+          price: 120,
+          duration_days: 30,
+          nivel_clases: 'basicas',
+          is_active: false,
+        });
+      expect(deactivate.status).toBe(200);
+      expect(deactivate.body.plan.is_active).toBe(false);
+    });
+  });
 });
