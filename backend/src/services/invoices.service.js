@@ -48,6 +48,9 @@ export const issueInvoiceForPayment = async ({ paymentRecord, plan, user, billin
     clientRznSocial = billingDetails?.rzn_social || billingDetails?.razon_social || clientRznSocial;
     clientAddress = billingDetails?.address || billingDetails?.direccion || '';
   } else if (billingDetails?.num_doc) {
+    if (billingDetails.client_tipo_documento) {
+      clientTipoDoc = mapSunatDocType(billingDetails.client_tipo_documento);
+    }
     clientNumDoc = billingDetails.num_doc;
     if (billingDetails.rzn_social) {
       clientRznSocial = billingDetails.rzn_social;

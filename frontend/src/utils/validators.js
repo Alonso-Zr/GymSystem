@@ -217,3 +217,37 @@ export const validateDocumentNumber = (tipoDocumento, numeroDocumento) => {
   }
   return 'Tipo de documento inválido';
 };
+
+/**
+ * Sanitiza un RUC peruano a máximo 11 dígitos numéricos.
+ */
+export const sanitizeRuc = (value) => sanitizeDigitsOnly(value, 11);
+
+/**
+ * Valida un RUC peruano usando prefijo válido (10, 15, 17, 20) y dígito verificador Módulo 11 de SUNAT.
+ */
+export const isValidPeruRuc = (ruc) => {
+  const clean = String(ruc || '').trim();
+  if (!/^(10|15|17|20)\d{9}$/.test(clean)) return false;
+
+  const weights = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
+  let sum = 0;
+  for (let i = 0; i < 10; i++) {
+    sum += Number(clean[i]) * weights[i];
+  }
+  const remainder = 11 - (sum % 11);
+  const expectedDigit = remainder === 10 ? 0 : remainder === 11 ? 1 : remainder;
+  return Number(clean[10]) === expectedDigit;
+};
+
+/**
+ * Retorna mensaje de error si el RUC es inválido, o '' si es válido.
+ */
+export const validateRuc = (ruc) => {
+  const clean = String(ruc || '').trim();
+  if (!clean) return 'El número de RUC es obligatorio';
+  if (!/^\d{11}$/.test(clean)) return 'El RUC debe tener exactamente 11 dígitos numéricos';
+  if (!/^(10|15|17|20)/.test(clean)) return 'El RUC debe iniciar con 10, 15, 17 o 20';
+  if (!isValidPeruRuc(clean)) return 'El número de RUC no es válido (dígito verificador SUNAT incorrecto)';
+  return '';
+};
