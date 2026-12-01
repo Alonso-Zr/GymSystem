@@ -3,7 +3,7 @@ import { pool } from '../../../src/db/index.js';
 import { createComplaintSchema } from '../../../src/schemas/complaint.schema.js';
 import { api, closeDb, getManagerAuth } from '../../helpers.js';
 
-describe('HU-030 - Registrar reclamo o queja (CP-01 a CP-03)', () => {
+describe('HU-026 - Registrar reclamo o queja (CP-01 a CP-03)', () => {
   const createdComplaintIds = [];
 
   afterEach(async () => {

@@ -40,6 +40,6 @@ $env:RUN_HU022_BROWSER="1"; $env:RUN_HU024_BROWSER="1"; npm test
 - `tests/hu/autenticacion-y-perfil/`: `HU-001`, `HU-002`, `HU-003`, `HU-004`, `HU-025`.
 - `tests/hu/administracion-y-configuracion/`: `HU-005`, `HU-006`, `HU-007`, `HU-013`.
 - `tests/hu/planes-membresias-y-facturacion/`: `HU-008`, `HU-009`, `HU-010`, `HU-011`, `HU-012`.
-- `tests/hu/acceso-biometria-y-reclamos/`: `HU-014`, `HU-015`, `HU-016`, `HU-026`.
+- `tests/hu/acceso-biometria-y-reclamos/`: `HU-014`, `HU-015`, `HU-016`, `HU-026`, `HU-027`.
 - `tests/hu/clases-grupales/`: `HU-019`, `HU-020`, `HU-021`, `HU-023`.
 - `tests/hu/asistencias-reportes-y-qr/`: `HU-017`, `HU-018`, `HU-022`, `HU-024`.
