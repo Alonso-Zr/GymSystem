@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { forgotPasswordSchema, resetPasswordSchema } from '../../../src/schemas/auth.schema.js';
 import { supabase, supabaseAdmin } from '../../../src/lib/supabaseClient.js';
 import { api, closeDb, createTestClientUser, deleteTestUser } from '../../helpers.js';
@@ -49,24 +49,36 @@ describe('HU-004 - Recuperar contraseña (CP-01 a CP-10)', () => {
   });
 
   it('CP-02: Con un correo no registrado se responde exactamente igual (no revela qué cuentas existen)', async () => {
-    const registered = await api.post('/api/auth/forgot-password').send({ email: user.email });
-    const unknown = await api
-      .post('/api/auth/forgot-password')
-      .send({ email: `no_existe_${Date.now()}@example.com` });
+    const spy = vi.spyOn(supabase.auth, 'resetPasswordForEmail').mockResolvedValue({ data: {}, error: null });
+    try {
+      const registered = await api.post('/api/auth/forgot-password').send({ email: user.email });
+      const unknown = await api
+        .post('/api/auth/forgot-password')
+        .send({ email: `no_existe_${Date.now()}@example.com` });
 
-    expect(unknown.status).toBe(200);
-    expect(unknown.body.message).toBe(registered.body.message);
-    // Para una cuenta inexistente jamás se genera ni se devuelve un enlace
-    expect(unknown.body.action_link).toBeUndefined();
+      expect(unknown.status).toBe(200);
+      expect(unknown.body.message).toBe(registered.body.message);
+      // Para una cuenta inexistente jamás se genera ni se devuelve un enlace
+      expect(unknown.body.action_link).toBeUndefined();
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('CP-03: El correo se normaliza (mayúsculas y espacios exteriores) al solicitar la recuperación', async () => {
-    const res = await api
-      .post('/api/auth/forgot-password')
-      .send({ email: `  ${user.email.toUpperCase()}  ` });
+    const spy = vi.spyOn(supabase.auth, 'resetPasswordForEmail').mockResolvedValue({ data: {}, error: null });
+    try {
+      const res = await api
+        .post('/api/auth/forgot-password')
+        .send({ email: `  ${user.email.toUpperCase()}  ` });
 
-    expect(res.status).toBe(200);
-    expect(res.body.message).toBeTruthy();
+      expect(res.status).toBe(200);
+      expect(res.body.message).toBeTruthy();
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(spy.mock.calls[0][0]).toBe(user.email);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('CP-04: Correo vacío, ausente o con formato inválido es rechazado (400)', async () => {
@@ -154,9 +166,20 @@ describe('HU-004 - Recuperar contraseña (CP-01 a CP-10)', () => {
     expect(otherStillWorks.body.user.id).toBe(bystander.user.id);
   });
 
-  it.todo(
-    'CP-10 (pendiente de corrección): forgot-password no debe devolver action_link en la respuesta cuando falla el envío del correo'
-  );
+  it('CP-10: forgot-password no devuelve action_link en la respuesta cuando falla el envío del correo', async () => {
+    const spy = vi.spyOn(supabase.auth, 'resetPasswordForEmail').mockResolvedValueOnce({
+      data: {},
+      error: { message: 'Email rate limit exceeded' },
+    });
+    try {
+      const res = await api.post('/api/auth/forgot-password').send({ email: user.email });
+      expect(res.status).toBe(200);
+      expect(res.body.message).toMatch(/recibirás un enlace/i);
+      expect(res.body.action_link).toBeUndefined();
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 describe('HU-004 - Reglas de validación (esquemas, sin base de datos)', () => {

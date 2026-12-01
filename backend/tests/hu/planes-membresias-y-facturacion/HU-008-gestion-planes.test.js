@@ -499,4 +499,58 @@ describe('HU-008 - Gestión de planes de membresía (CP-01 a CP-18)', () => {
 
     await pool.query('DELETE FROM memberships WHERE id = $1', [memRes.body.membership.id]);
   });
+
+  it('CP-19: Rechaza editar condiciones de un plan con membresía activa (409), pero permite activarlo o desactivarlo (200)', async () => {
+    const planName = `Plan Activo Protegido ${Date.now()}`;
+    const planRes = await api
+      .post('/api/plans')
+      .set(manager.headers)
+      .send({
+        name: planName,
+        description: 'Plan con suscriptor activo',
+        price: 120,
+        duration_days: 30,
+        nivel_clases: 'basicas',
+        is_active: true,
+      });
+    expect(planRes.status).toBe(201);
+    const planId = planRes.body.plan.id;
+    createdPlanIds.push(planId);
+
+    const memRes = await api
+      .post('/api/memberships')
+      .set(manager.headers)
+      .send({ user_id: client.user.id, plan_id: planId });
+    expect(memRes.status).toBe(201);
+
+    const editPrice = await api
+      .patch(`/api/plans/${planId}`)
+      .set(manager.headers)
+      .send({
+        name: planName,
+        description: 'Plan con suscriptor activo',
+        price: 150,
+        duration_days: 30,
+        nivel_clases: 'basicas',
+        is_active: true,
+      });
+    expect(editPrice.status).toBe(409);
+    expect(editPrice.body.error).toMatch(/clientes inscritos/i);
+
+    const deactivate = await api
+      .patch(`/api/plans/${planId}`)
+      .set(manager.headers)
+      .send({
+        name: planName,
+        description: 'Plan con suscriptor activo',
+        price: 120,
+        duration_days: 30,
+        nivel_clases: 'basicas',
+        is_active: false,
+      });
+    expect(deactivate.status).toBe(200);
+    expect(deactivate.body.plan.is_active).toBe(false);
+
+    await pool.query('DELETE FROM memberships WHERE id = $1', [memRes.body.membership.id]);
+  });
 });

@@ -14,25 +14,25 @@ const baseClassObject = z.object({
   categoria: z.enum(['basica', 'especializada']).optional(),
   descripcion: z.string().trim().max(300).optional().nullable(),
   entrenador_id: z
-    .string({ required_error: 'El entrenador es obligatorio' })
+    .string({ error: 'El entrenador es obligatorio' })
     .trim()
     .min(1, 'El entrenador es obligatorio'),
   sala: z.enum(SALAS_PERMITIDAS, {
-    errorMap: () => ({ message: 'La sala debe ser entre Sala 1 y Sala 5' }),
+    error: 'La sala debe ser entre Sala 1 y Sala 5',
   }),
   dia_semana: z.coerce
-    .number({ required_error: 'El día de la semana es obligatorio' })
+    .number({ error: 'El día de la semana es obligatorio' })
     .int('El día de la semana debe ser un entero entre 0 (Domingo) y 6 (Sábado)')
     .min(0, 'El día de la semana debe estar entre 0 y 6')
     .max(6, 'El día de la semana debe estar entre 0 y 6'),
   hora_inicio: z
-    .string({ required_error: 'La hora de inicio es obligatoria' })
+    .string({ error: 'La hora de inicio es obligatoria' })
     .regex(timeRegex, 'Hora de inicio inválida (HH:MM)'),
   hora_fin: z
-    .string({ required_error: 'La hora de fin es obligatoria' })
+    .string({ error: 'La hora de fin es obligatoria' })
     .regex(timeRegex, 'Hora de fin inválida (HH:MM)'),
   cupo_maximo: z.coerce
-    .number()
+    .number({ error: 'El cupo máximo es obligatorio' })
     .int('El cupo máximo debe ser un número entero')
     .min(1, 'El cupo máximo debe ser al menos 1')
     .max(500, 'El cupo máximo no puede superar 500'),
@@ -50,9 +50,10 @@ export const createClassSchema = baseClassObject
 
 export const updateClassSchema = baseClassObject
   .extend({
-    estado: z.enum(['activa', 'inactiva']).optional(),
+    estado: z.enum(['activa', 'inactiva'], { error: "El estado debe ser 'activa' o 'inactiva'" }).optional(),
   })
-  .refine((data) => data.hora_inicio < data.hora_fin, {
+  .partial()
+  .refine((data) => !data.hora_inicio || !data.hora_fin || data.hora_inicio < data.hora_fin, {
     message: 'La hora de fin debe ser posterior a la hora de inicio',
     path: ['hora_fin'],
   });

@@ -72,6 +72,15 @@ describe.skipIf(process.env.RUN_HU022_BROWSER !== '1')('HU-022 - Mostrar mi QR p
         return route.fulfill({ json: { access_token: 'qr-demo-token', user: account } });
       }
       if (path === '/api/auth/me') return route.fulfill({ json: { user: account } });
+      if (path === '/api/memberships/me') {
+        return route.fulfill({
+          json: {
+            memberships: account?.role === 'CLIENT'
+              ? [{ id: 'MEM-demo', status: 'ACTIVE', plan_name: 'Plan Total', nivel_clases: 'todas', start_date: '2026-11-01', end_date: '2026-12-31' }]
+              : [],
+          },
+        });
+      }
       if (path === '/api/classes') {
         reservationRequests += 1;
         return route.fulfill({ json: { classes: account === accounts.juan ? reservedClasses : [] } });
