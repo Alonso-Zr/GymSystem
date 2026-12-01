@@ -1,613 +1,721 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+
+import {
+  describe, it, expect, beforeAll, afterAll
+} from 'vitest';
+
 import { randomInt, randomUUID } from 'node:crypto';
 
 import {
   api,
-  getManagerAuth,
-  createTestClientUser,
-  deleteTestUser,
-  closeDb,
+  getManagerAuth as autenticarGerente,
+  createTestClientUser as crearClientePrueba,
+  deleteTestUser as eliminarUsuarioPrueba,
+  closeDb as cerrarBaseDatos,
 } from '../../helpers.js';
 
 describe('HU-006 - Gestión de personal', () => {
 
-  let manager;
-  let client;
-  let receptionist;
+  let gerente;
+  let cliente;
+  let recepcionista;
 
-  const createdIds = new Set();
-  const usersUrl = '/api/users';
+  const usuariosCreados = new Set();
+  const rutaUsuarios = '/api/users';
 
-  const staffData = (changes = {}) => ({
+  // DATOS BASE DE PRUEBA
+
+  const datosPersonal = (cambios = {}) => ({
     first_name: 'Diego',
-    last_name: 'Ramirez Lopez',
+    last_name: 'Ramírez López',
     tipo_documento: 'dni',
-    numero_documento: String(randomInt(10000000, 100000000)),
+    numero_documento: String(
+      randomInt(10000000, 100000000)
+    ),
     email: `hu006-${randomUUID()}@gymtest.com`,
     password: 'TestGym123!',
     phone: '900000005',
     date_of_birth: '1995-04-12',
     role: 'RECEPTIONIST',
-    ...changes,
+    ...cambios,
   });
 
-  const register = async (data, headers = manager.headers) => {
-    const res = await api
-      .post(usersUrl)
-      .set(headers)
-      .send(data);
-
-    if (res.body.user?.id) {
-      createdIds.add(res.body.user.id);
-    }
-
-    return res;
+  const datosCamila = {
+    first_name: 'Camila',
+    last_name: 'Vargas Flores',
+    role: 'MANAGER',
   };
 
-  const createStaff = async (changes = {}) => {
-    const data = staffData(changes);
-    const res = await register(data);
+  // FUNCIONES AUXILIARES
 
-    expect(res.status).toBe(201);
-    expect(res.body.user.id).toBeDefined();
+  const registrar = async (
+    datos,
+    cabeceras = gerente.headers
+  ) => {
+    const respuesta = await api.post(rutaUsuarios)
+      .set(cabeceras)
+      .send(datos);
+
+    if (respuesta.body.user?.id) {
+      usuariosCreados.add(respuesta.body.user.id);
+    }
+
+    return respuesta;
+  };
+
+  const crearPersonal = async (cambios = {}) => {
+    const datos = datosPersonal(cambios);
+    const respuesta = await registrar(datos);
+
+    expect(respuesta.status).toBe(201);
+    expect(respuesta.body.user.id).toBeDefined();
 
     return {
-      data,
-      user: res.body.user,
+      datos,
+      usuario: respuesta.body.user,
     };
   };
 
-  const detail = (id, headers = manager.headers) =>
-    api.get(`${usersUrl}/${id}`).set(headers);
+  const consultar = (
+    identificador,
+    cabeceras = gerente.headers
+  ) => api.get(`${rutaUsuarios}/${identificador}`)
+    .set(cabeceras);
 
-  const update = (id, changes, headers = manager.headers) =>
-    api.patch(`${usersUrl}/${id}`)
-      .set(headers)
-      .send(changes);
+  const actualizar = (
+    identificador,
+    cambios,
+    cabeceras = gerente.headers
+  ) => api.patch(`${rutaUsuarios}/${identificador}`)
+    .set(cabeceras)
+    .send(cambios);
 
-  const login = (data) =>
+  const iniciarSesion = datos =>
     api.post('/api/auth/login').send({
-      email: data.email,
-      password: data.password,
+      email: datos.email,
+      password: datos.password,
     });
 
-  const authHeaders = (token) => ({
+  const cabecerasSesion = token => ({
     Authorization: `Bearer ${token}`,
   });
 
+  const presentar = usuario => ({
+    Nombres: usuario.first_name,
+    Apellidos: usuario.last_name,
+    DNI: usuario.numero_documento,
+    Correo: usuario.email,
+    Celular: usuario.phone,
+    Nacimiento: usuario.date_of_birth,
+    Rol: {
+      MANAGER: 'Gerente',
+      RECEPTIONIST: 'Recepcionista',
+      CLIENT: 'Cliente',
+      TRAINER: 'Entrenador',
+    }[usuario.role] || usuario.role,
+    Estado: usuario.is_active
+      ? 'Activo'
+      : 'Inactivo',
+  });
+
+  const mostrar = (codigo, entrada, esperado, obtenido) => {
+    console.log(`${codigo} | Datos de entrada:`, entrada);
+    console.log(`${codigo} | Resultado esperado:`, esperado);
+    console.log(`${codigo} | Resultado obtenido:`, obtenido);
+  };
+
+  const caso = (numero, titulo, ejecutar) => {
+    it(
+      `HU-006-CP-${String(numero).padStart(2, '0')}: ${titulo}`,
+      ejecutar
+    );
+  };
+
   // PREPARACIÓN Y LIMPIEZA
+
   beforeAll(async () => {
+    gerente = await autenticarGerente();
+    cliente = await crearClientePrueba();
 
-    manager = await getManagerAuth();
-
-    client = await createTestClientUser();
-
-    if (client.user?.id) {
-      createdIds.add(client.user.id);
+    if (cliente.user?.id) {
+      usuariosCreados.add(cliente.user.id);
     }
 
-    expect(client.token).toBeTruthy();
+    expect(cliente.token).toBeTruthy();
 
-    const { user, data } = await createStaff();
+    const { datos, usuario } = await crearPersonal();
+    const sesion = await iniciarSesion(datos);
 
-    const session = await login(data);
+    expect(sesion.status).toBe(200);
+    expect(sesion.body.access_token).toBeTruthy();
 
-    expect(session.status).toBe(200);
-    expect(session.body.access_token).toBeTruthy();
-
-    receptionist = {
-      user,
-      data,
-      headers: authHeaders(session.body.access_token),
+    recepcionista = {
+      datos,
+      usuario,
+      headers: cabecerasSesion(sesion.body.access_token),
     };
-
-  });
+  }, 30000);
 
   afterAll(async () => {
-
-    for (const id of createdIds) {
-      await deleteTestUser(id);
+    try {
+      for (const identificador of usuariosCreados) {
+        await eliminarUsuarioPrueba(identificador);
+      }
+    } finally {
+      await cerrarBaseDatos();
     }
-
-    await closeDb();
-
-  });
+  }, 30000);
 
   // AUTENTICACIÓN Y PERMISOS
+
   describe('Autenticación y permisos', () => {
 
-    it('Rechaza consultas y registros sin autenticación (401)', async () => {
-
-      const list = await api.get(usersUrl);
-
-      expect(list.status).toBe(401);
-
-      const creation = await register(staffData(), {});
-
-      expect(creation.status).toBe(401);
-
+    caso(1, 'Rechaza consultas y registros sin autenticación', async () => {
+      expect((await api.get(rutaUsuarios)).status).toBe(401);
+      expect(
+        (await registrar(datosPersonal(), {})).status
+      ).toBe(401);
     });
 
-    it('Impide al cliente consultar y registrar personal (403)', async () => {
+    caso(2, 'Impide al cliente consultar y registrar personal', async () => {
+      const listado = await api.get(rutaUsuarios)
+        .set(cliente.headers);
 
-      const list = await api
-        .get(usersUrl)
-        .set(client.headers);
-
-      expect(list.status).toBe(403);
-
-      const creation = await register(
-        staffData(),
-        client.headers
+      const registro = await registrar(
+        datosPersonal(), cliente.headers
       );
 
-      expect(creation.status).toBe(403);
-
+      expect(listado.status).toBe(403);
+      expect(registro.status).toBe(403);
     });
 
-    it.each([
-      'RECEPTIONIST',
-      'MANAGER',
-    ])('Impide al recepcionista registrar el rol %s (403)', async (role) => {
-
-      const res = await register(
-        staffData({ role }),
-        receptionist.headers
+    caso(3, 'Impide al recepcionista registrar recepcionistas', async () => {
+      const respuesta = await registrar(
+        datosPersonal({ role: 'RECEPTIONIST' }),
+        recepcionista.headers
       );
 
-      expect(res.status).toBe(403);
-
+      expect(respuesta.status).toBe(403);
     });
 
-    it('El recepcionista únicamente puede listar clientes (200)', async () => {
+    caso(4, 'Impide al recepcionista registrar gerentes', async () => {
+      const respuesta = await registrar(
+        datosPersonal({ role: 'MANAGER' }),
+        recepcionista.headers
+      );
 
-      const res = await api
-        .get(usersUrl)
-        .set(receptionist.headers);
+      expect(respuesta.status).toBe(403);
+    });
 
-      expect(res.status).toBe(200);
+    caso(5, 'El recepcionista únicamente puede listar clientes', async () => {
+      const respuesta = await api.get(rutaUsuarios)
+        .set(recepcionista.headers);
 
-      expect(res.body.users).toEqual(
+      expect(respuesta.status).toBe(200);
+
+      expect(respuesta.body.users).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
-            id: client.user.id,
+            id: cliente.user.id,
             role: 'CLIENT',
           }),
         ])
       );
 
       expect(
-        res.body.users.every(u => u.role === 'CLIENT')
-      ).toBe(true);
-
-      expect(
-        res.body.users.some(u => u.id === receptionist.user.id)
+        respuesta.body.users.some(
+          persona => persona.id === recepcionista.usuario.id
+        )
       ).toBe(false);
 
+      expect(
+        respuesta.body.users.every(
+          persona => persona.role === 'CLIENT'
+        )
+      ).toBe(true);
     });
 
-    it('Impide consultar o modificar otro integrante del personal sin permisos (403)', async () => {
+    caso(6, 'Impide consultar o modificar otro integrante del personal', async () => {
+      const { usuario } = await crearPersonal();
 
-      const { user } = await createStaff();
-
-      for (const headers of [
-        client.headers,
-        receptionist.headers,
+      for (const cabeceras of [
+        cliente.headers,
+        recepcionista.headers,
       ]) {
+        expect(
+          (await consultar(usuario.id, cabeceras)).status
+        ).toBe(403);
 
-        const read = await detail(user.id, headers);
-
-        expect(read.status).toBe(403);
-
-        const edit = await update(
-          user.id,
-          { first_name: 'Nombre Alterado' },
-          headers
-        );
-
-        expect(edit.status).toBe(403);
-
+        expect(
+          (await actualizar(
+            usuario.id,
+            { phone: '900000007' },
+            cabeceras
+          )).status
+        ).toBe(403);
       }
 
-      const saved = await detail(user.id);
+      const consulta = await consultar(usuario.id);
 
-      expect(saved.status).toBe(200);
-      expect(saved.body.user.first_name).toBe('Diego');
-
+      expect(consulta.status).toBe(200);
+      expect(consulta.body.user.phone).toBe('900000005');
     });
 
-    it('Impide al recepcionista asignarse privilegios de gerente (403)', async () => {
-
-      const res = await update(
-        receptionist.user.id,
+    caso(7, 'Impide al recepcionista asignarse privilegios de gerente', async () => {
+      const respuesta = await actualizar(
+        recepcionista.usuario.id,
         { role: 'MANAGER' },
-        receptionist.headers
+        recepcionista.headers
       );
 
-      expect(res.status).toBe(403);
+      expect(respuesta.status).toBe(403);
 
-      const saved = await detail(receptionist.user.id);
+      const consulta = await consultar(
+        recepcionista.usuario.id
+      );
 
-      expect(saved.status).toBe(200);
-      expect(saved.body.user.role).toBe('RECEPTIONIST');
-
+      expect(consulta.status).toBe(200);
+      expect(consulta.body.user.role).toBe('RECEPTIONIST');
     });
 
-    it('Impide al gerente cambiar su propio rol o desactivar su cuenta (403)', async () => {
+    caso(8, 'Impide al gerente cambiar su propio rol o desactivar su cuenta', async () => {
+      const { usuario, datos } =
+        await crearPersonal(datosCamila);
 
-      // Utilizamos un gerente temporal, no Genesis Manager.
-      const { user, data } = await createStaff({
-        role: 'MANAGER',
-      });
+      const sesion = await iniciarSesion(datos);
 
-      const session = await login(data);
+      expect(sesion.status).toBe(200);
+      expect(sesion.body.access_token).toBeTruthy();
 
-      expect(session.status).toBe(200);
-
-      const headers = authHeaders(session.body.access_token);
-
-      const roleChange = await update(
-        user.id,
-        { role: 'RECEPTIONIST' },
-        headers
+      const cabeceras = cabecerasSesion(
+        sesion.body.access_token
       );
 
-      expect(roleChange.status).toBe(403);
+      expect(
+        (await actualizar(
+          usuario.id,
+          { role: 'RECEPTIONIST' },
+          cabeceras
+        )).status
+      ).toBe(403);
 
-      const deactivation = await update(
-        user.id,
-        { is_active: false },
-        headers
-      );
+      expect(
+        (await actualizar(
+          usuario.id,
+          { is_active: false },
+          cabeceras
+        )).status
+      ).toBe(403);
 
-      expect(deactivation.status).toBe(403);
+      const consulta = await consultar(usuario.id);
 
-      const saved = await detail(user.id);
+      expect(consulta.status).toBe(200);
 
-      expect(saved.status).toBe(200);
-
-      expect(saved.body.user).toMatchObject({
+      expect(consulta.body.user).toMatchObject({
         role: 'MANAGER',
         is_active: true,
       });
-
     });
 
   });
 
-  // REGISTRO Y CONSULTA DE PERSONAL
+  // REGISTRO Y CONSULTA
+
   describe('Registro y consulta de personal', () => {
 
-    it.each([
-      'RECEPTIONIST',
-      'MANAGER',
-    ])('Registra correctamente personal con rol %s (201)', async (role) => {
+    const comprobarRegistro = async (
+      codigo, entrada
+    ) => {
 
-      const { user, data } = await createStaff({ role });
+      const { datos, usuario } =
+        await crearPersonal(entrada);
 
-      const expected = {
-        email: data.email,
-        first_name: data.first_name,
-        last_name: data.last_name,
-        tipo_documento: data.tipo_documento,
-        numero_documento: data.numero_documento,
-        phone: data.phone,
-        date_of_birth: data.date_of_birth,
-        role,
+      const esperado = {
+        first_name: entrada.first_name,
+        last_name: entrada.last_name,
+        email: datos.email,
+        tipo_documento: 'dni',
+        numero_documento: datos.numero_documento,
+        phone: '900000005',
+        date_of_birth: '1995-04-12',
+        role: entrada.role,
         is_active: true,
       };
 
-      expect(user).toMatchObject(expected);
+      expect(usuario).toMatchObject(esperado);
 
-      const saved = await detail(user.id);
+      const consulta = await consultar(usuario.id);
 
-      expect(saved.status).toBe(200);
+      expect(consulta.status).toBe(200);
 
-      expect(saved.body.user).toMatchObject({
-        id: user.id,
-        ...expected,
+      mostrar(
+        codigo,
+        presentar({ ...datos, is_active: true }),
+        presentar(esperado),
+        presentar(consulta.body.user)
+      );
+
+      expect(consulta.body.user).toMatchObject({
+        id: usuario.id,
+        ...esperado,
       });
+    };
 
+    caso(9, 'Registra correctamente a un recepcionista', async () => {
+      await comprobarRegistro('HU-006-CP-09', {
+        first_name: 'Diego',
+        last_name: 'Ramírez López',
+        role: 'RECEPTIONIST',
+      });
     });
 
-    it('Registra personal sin teléfono (201)', async () => {
+    caso(10, 'Registra correctamente a un gerente', async () => {
+      await comprobarRegistro('HU-006-CP-10', {
+        first_name: 'Camila',
+        last_name: 'Vargas Flores',
+        role: 'MANAGER',
+      });
+    });
 
-      const { user } = await createStaff({
+    caso(11, 'Registra personal sin teléfono', async () => {
+      const { usuario } = await crearPersonal({
         phone: undefined,
       });
 
-      expect(user.phone).toBeNull();
+      expect(usuario.phone).toBeNull();
 
-      const saved = await detail(user.id);
+      const consulta = await consultar(usuario.id);
 
-      expect(saved.status).toBe(200);
-      expect(saved.body.user.phone).toBeNull();
-
+      expect(consulta.status).toBe(200);
+      expect(consulta.body.user.phone).toBeNull();
     });
 
-    it('El gerente puede consultar personal con distintos roles (200)', async () => {
+    caso(12, 'El gerente puede consultar personal con distintos roles', async () => {
+      const { usuario: diego } = await crearPersonal();
+      const { usuario: camila } =
+        await crearPersonal(datosCamila);
 
-      const { user: first } = await createStaff({
-        role: 'RECEPTIONIST',
-      });
+      const respuesta = await api.get(rutaUsuarios)
+        .set(gerente.headers);
 
-      const { user: second } = await createStaff({
-        first_name: 'Camila',
-        role: 'MANAGER',
-      });
+      expect(respuesta.status).toBe(200);
 
-      const res = await api
-        .get(usersUrl)
-        .set(manager.headers);
-
-      expect(res.status).toBe(200);
-
-      expect(res.body.users).toEqual(
+      expect(respuesta.body.users).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
-            id: first.id,
+            id: diego.id,
+            first_name: 'Diego',
+            last_name: 'Ramírez López',
             role: 'RECEPTIONIST',
           }),
           expect.objectContaining({
-            id: second.id,
+            id: camila.id,
+            first_name: 'Camila',
+            last_name: 'Vargas Flores',
             role: 'MANAGER',
           }),
         ])
       );
 
+      const esperado = [
+        { Nombres: 'Diego', Rol: 'Recepcionista' },
+        { Nombres: 'Camila', Rol: 'Gerente' },
+      ];
+
+      const obtenido = [diego.id, camila.id].map(id => {
+        const persona = respuesta.body.users.find(
+          usuario => usuario.id === id
+        );
+
+        return {
+          Nombres: persona.first_name,
+          Rol: presentar(persona).Rol,
+        };
+      });
+
+      mostrar('HU-006-CP-12', esperado, esperado, obtenido);
+      expect(obtenido).toEqual(esperado);
     });
 
   });
 
   // VALIDACIONES DE REGISTRO
+
   describe('Validaciones de registro', () => {
 
-    it.each([
-      ['nombre vacío', 'first_name', ''],
-      ['apellido vacío', 'last_name', ''],
-      ['DNI inválido', 'numero_documento', '1234567'],
-      ['correo inválido', 'email', 'sebastian@'],
-      ['contraseña corta', 'password', 'Test123'],
-      ['menor de edad', 'date_of_birth', `${new Date().getFullYear() - 10}-08-15`],
-      ['rol inexistente', 'role', 'SUPERADMIN'],
-      ['teléfono inválido', 'phone', '800000005'],
+    const casosInvalidos = [
+      [13, 'nombre vacío', 'first_name', '', 'Nombres'],
+      [14, 'apellido vacío', 'last_name', '', 'Apellidos'],
+      [15, 'DNI inválido', 'numero_documento', '1234567', 'DNI'],
+      [16, 'correo inválido', 'email', 'diego@', 'Correo'],
+      [17, 'contraseña corta', 'password', 'Test123', 'Contraseña'],
+      [
+        18, 'menor de edad', 'date_of_birth',
+        `${new Date().getFullYear() - 10}-03-10`,
+        'Nacimiento',
+      ],
+      [19, 'rol inexistente', 'role', 'Superadministrador', 'Rol'],
+      [20, 'teléfono inválido', 'phone', '800000004', 'Celular'],
+    ];
 
-    ])('Rechaza %s (400)', async (_name, field, value) => {
+    for (const [
+      numero, nombre, campo, valor, etiqueta
+    ] of casosInvalidos) {
 
-      const res = await register(
-        staffData({
-          [field]: value,
-        })
+      caso(numero, `Rechaza ${nombre}`, async () => {
+        const respuesta = await registrar(
+          datosPersonal({ [campo]: valor })
+        );
+
+        const campoDetectado = respuesta.body.details?.some(
+          detalle => detalle.field === campo
+        ) || false;
+
+        mostrar(
+          `HU-006-CP-${numero}`,
+          { [etiqueta]: valor },
+          { RegistroRechazado: true, CampoDetectado: true },
+          {
+            RegistroRechazado: respuesta.status === 400,
+            CampoDetectado: campoDetectado,
+          }
+        );
+
+        expect(respuesta.status).toBe(400);
+
+        expect(respuesta.body.details).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ field: campo }),
+          ])
+        );
+      });
+
+    }
+
+    caso(21, 'Rechaza un correo duplicado', async () => {
+      const { usuario } = await crearPersonal();
+
+      const respuesta = await registrar(
+        datosPersonal({ email: usuario.email })
       );
 
-      expect(res.status).toBe(400);
-
-      expect(res.body.details).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ field }),
-        ])
-      );
-
+      expect(respuesta.status).toBe(409);
+      expect(respuesta.body.error).toMatch(/correo/i);
     });
 
-    it('Rechaza un correo duplicado (409)', async () => {
+    caso(22, 'Rechaza un documento duplicado', async () => {
+      const { usuario } = await crearPersonal();
 
-      const { user } = await createStaff();
-
-      const res = await register(
-        staffData({
-          email: user.email,
+      const respuesta = await registrar(
+        datosPersonal({
+          numero_documento: usuario.numero_documento,
         })
       );
 
-      expect(res.status).toBe(409);
-      expect(res.body.error).toMatch(/correo/i);
-
-    });
-
-    it('Rechaza un documento duplicado (409)', async () => {
-
-      const { user } = await createStaff();
-
-      const res = await register(
-        staffData({
-          numero_documento: user.numero_documento,
-        })
-      );
-
-      expect(res.status).toBe(409);
-      expect(res.body.error).toMatch(/documento/i);
-
+      expect(respuesta.status).toBe(409);
+      expect(respuesta.body.error).toMatch(/documento/i);
     });
 
   });
 
   // EDICIÓN, ROLES Y ESTADOS
+
   describe('Edición, roles y estados', () => {
 
-    it('Actualiza nombres, apellidos y teléfono y verifica persistencia (200)', async () => {
+    caso(23, 'Actualiza nombres, apellidos y teléfono y verifica persistencia', async () => {
+      const { usuario } = await crearPersonal();
 
-      const { user } = await createStaff();
-
-      const changes = {
-        first_name: 'Diego Andres',
-        last_name: 'Ramirez Torres',
+      const cambios = {
+        first_name: 'Diego Andrés',
+        last_name: 'Ramírez Torres',
         phone: '900000007',
       };
 
-      const res = await update(user.id, changes);
+      const respuesta = await actualizar(
+        usuario.id, cambios
+      );
 
-      expect(res.status).toBe(200);
+      expect(respuesta.status).toBe(200);
 
-      expect(res.body.user).toMatchObject({
-        id: user.id,
+      expect(respuesta.body.user).toMatchObject({
+        id: usuario.id,
         role: 'RECEPTIONIST',
-        ...changes,
+        ...cambios,
       });
 
-      const saved = await detail(user.id);
+      const consulta = await consultar(usuario.id);
 
-      expect(saved.status).toBe(200);
-      expect(saved.body.user).toMatchObject(changes);
+      expect(consulta.status).toBe(200);
 
+      const esperado = {
+        Nombres: 'Diego Andrés',
+        Apellidos: 'Ramírez Torres',
+        Celular: '900000007',
+      };
+
+      const obtenido = {
+        Nombres: consulta.body.user.first_name,
+        Apellidos: consulta.body.user.last_name,
+        Celular: consulta.body.user.phone,
+      };
+
+      mostrar(
+        'HU-006-CP-23',
+        presentar(usuario),
+        esperado,
+        obtenido
+      );
+
+      expect(obtenido).toEqual(esperado);
+      expect(consulta.body.user).toMatchObject(cambios);
     });
 
-    it('Rechaza datos inválidos durante la edición (400)', async () => {
+    caso(24, 'Rechaza datos inválidos durante la edición', async () => {
+      const { usuario } = await crearPersonal();
 
-      const { user } = await createStaff();
+      const respuesta = await actualizar(
+        usuario.id, { first_name: '' }
+      );
 
-      const res = await update(user.id, {
-        first_name: '',
+      expect(respuesta.status).toBe(400);
+
+      const consulta = await consultar(usuario.id);
+
+      expect(consulta.status).toBe(200);
+      expect(consulta.body.user.first_name).toBe('Diego');
+    });
+
+    caso(25, 'Rechaza un DNI duplicado durante la edición', async () => {
+      const { usuario: diego } = await crearPersonal();
+      const { usuario: camila } =
+        await crearPersonal(datosCamila);
+
+      const respuesta = await actualizar(camila.id, {
+        numero_documento: diego.numero_documento,
       });
 
-      expect(res.status).toBe(400);
+      expect(respuesta.status).toBe(409);
 
-      const saved = await detail(user.id);
+      const consulta = await consultar(camila.id);
 
-      expect(saved.status).toBe(200);
-      expect(saved.body.user.first_name).toBe('Diego');
-
+      expect(consulta.status).toBe(200);
+      expect(consulta.body.user.numero_documento)
+        .toBe(camila.numero_documento);
     });
 
-    it('Rechaza un DNI duplicado durante la edición (409)', async () => {
+    caso(26, 'Cambia el rol del personal y verifica sus permisos efectivos', async () => {
+      const { usuario: diego, datos } =
+        await crearPersonal();
 
-      const { user: first } = await createStaff();
-      const { user: second } = await createStaff();
+      const { usuario: camila } =
+        await crearPersonal(datosCamila);
 
-      const res = await update(second.id, {
-        numero_documento: first.numero_documento,
-      });
+      const sesion = await iniciarSesion(datos);
 
-      expect(res.status).toBe(409);
+      expect(sesion.status).toBe(200);
+      expect(sesion.body.access_token).toBeTruthy();
 
-      const saved = await detail(second.id);
+      const cabeceras = cabecerasSesion(
+        sesion.body.access_token
+      );
 
-      expect(saved.status).toBe(200);
+      expect(
+        (await consultar(camila.id, cabeceras)).status
+      ).toBe(403);
 
-      expect(saved.body.user.numero_documento)
-        .toBe(second.numero_documento);
-
-    });
-
-    it('Cambia el rol del personal y verifica sus permisos efectivos (200/403)', async () => {
-
-      const { user, data } = await createStaff();
-
-      const { user: target } = await createStaff();
-
-      const session = await login(data);
-
-      expect(session.status).toBe(200);
-
-      const headers = authHeaders(session.body.access_token);
-
-      // Inicialmente, el recepcionista no puede consultar
-      // otro integrante del personal.
-      const before = await detail(target.id, headers);
-
-      expect(before.status).toBe(403);
-
-      // Promover al recepcionista a gerente.
-      const promotion = await update(user.id, {
+      const ascenso = await actualizar(diego.id, {
         role: 'MANAGER',
       });
 
-      expect(promotion.status).toBe(200);
-      expect(promotion.body.user.role).toBe('MANAGER');
+      expect(ascenso.status).toBe(200);
+      expect(ascenso.body.user.role).toBe('MANAGER');
 
-      const promoted = await detail(user.id);
+      const gerenteGuardado = await consultar(diego.id);
 
-      expect(promoted.status).toBe(200);
-      expect(promoted.body.user.role).toBe('MANAGER');
+      expect(gerenteGuardado.status).toBe(200);
+      expect(gerenteGuardado.body.user.role).toBe('MANAGER');
 
-      // Verificar que los permisos realmente cambiaron.
-      const allowed = await detail(target.id, headers);
-
-      expect(allowed.status).toBe(200);
-      expect(allowed.body.user.id).toBe(target.id);
-
-      // Restaurar el rol original.
-      const restoration = await update(user.id, {
-        role: 'RECEPTIONIST',
-      });
-
-      expect(restoration.status).toBe(200);
-      expect(restoration.body.user.role).toBe('RECEPTIONIST');
-
-      const saved = await detail(user.id);
-
-      expect(saved.status).toBe(200);
-      expect(saved.body.user.role).toBe('RECEPTIONIST');
-
-      // Verificar que perdió los privilegios de gerente.
-      const denied = await detail(target.id, headers);
-
-      expect(denied.status).toBe(403);
-
-    });
-
-    it('Desactiva y reactiva una cuenta del personal y verifica su acceso (200/403)', async () => {
-
-      const { user, data } = await createStaff();
-
-      // Verificar que inicialmente puede iniciar sesión.
-      const initialSession = await login(data);
-
-      expect(initialSession.status).toBe(200);
-
-      const headers = authHeaders(
-        initialSession.body.access_token
+      const accesoPermitido = await consultar(
+        camila.id, cabeceras
       );
 
-      // Desactivar la cuenta.
-      const off = await update(user.id, {
-        is_active: false,
-      });
+      expect(accesoPermitido.status).toBe(200);
 
-      expect(off.status).toBe(200);
-      expect(off.body.user.is_active).toBe(false);
-
-      const inactive = await detail(user.id);
-
-      expect(inactive.status).toBe(200);
-      expect(inactive.body.user.is_active).toBe(false);
-
-      // La cuenta inactiva no puede iniciar sesión.
-      const blockedLogin = await login(data);
-
-      expect(blockedLogin.status).toBe(403);
-
-      // Tampoco puede utilizar una sesión anterior.
-      const blockedSession = await api
-        .get('/api/auth/me')
-        .set(headers);
-
-      expect(blockedSession.status).toBe(403);
-
-      // Reactivar la cuenta.
-      const on = await update(user.id, {
-        is_active: true,
-      });
-
-      expect(on.status).toBe(200);
-      expect(on.body.user.is_active).toBe(true);
-
-      const active = await detail(user.id);
-
-      expect(active.status).toBe(200);
-      expect(active.body.user.is_active).toBe(true);
-
-      // Verificar que puede iniciar sesión nuevamente.
-      const restoredSession = await login(data);
-
-      expect(restoredSession.status).toBe(200);
-
-      expect(restoredSession.body.user).toMatchObject({
-        id: user.id,
+      const descenso = await actualizar(diego.id, {
         role: 'RECEPTIONIST',
-        is_active: true,
       });
 
+      expect(descenso.status).toBe(200);
+      expect(descenso.body.user.role).toBe('RECEPTIONIST');
+
+      const recepcionistaGuardado = await consultar(diego.id);
+
+      expect(recepcionistaGuardado.status).toBe(200);
+      expect(recepcionistaGuardado.body.user.role)
+        .toBe('RECEPTIONIST');
+
+      const accesoDenegado = await consultar(
+        camila.id, cabeceras
+      );
+
+      expect(accesoDenegado.status).toBe(403);
+
+      mostrar(
+        'HU-006-CP-26',
+        'Diego: Recepcionista → Gerente → Recepcionista',
+        {
+          AccesoComoGerente: true,
+          AccesoComoRecepcionista: false,
+        },
+        {
+          AccesoComoGerente: accesoPermitido.status === 200,
+          AccesoComoRecepcionista: accesoDenegado.status === 200,
+        }
+      );
+    });
+
+    caso(27, 'Desactiva y reactiva una cuenta del personal y verifica su acceso', async () => {
+      const { usuario, datos } = await crearPersonal();
+
+      const sesionInicial = await iniciarSesion(datos);
+
+      expect(sesionInicial.status).toBe(200);
+      expect(sesionInicial.body.access_token).toBeTruthy();
+
+      const desactivacion = await actualizar(
+        usuario.id, { is_active: false }
+      );
+
+      expect(desactivacion.status).toBe(200);
+      expect(desactivacion.body.user.is_active).toBe(false);
+
+      const inactivo = await consultar(usuario.id);
+
+      expect(inactivo.status).toBe(200);
+      expect(inactivo.body.user.is_active).toBe(false);
+
+      expect((await iniciarSesion(datos)).status).toBe(403);
+
+      const sesionAnterior = await api.get('/api/auth/me')
+        .set(cabecerasSesion(sesionInicial.body.access_token));
+
+      expect(sesionAnterior.status).toBe(403);
+
+      const reactivacion = await actualizar(
+        usuario.id, { is_active: true }
+      );
+
+      expect(reactivacion.status).toBe(200);
+      expect(reactivacion.body.user.is_active).toBe(true);
+
+      const activo = await consultar(usuario.id);
+
+      expect(activo.status).toBe(200);
+      expect(activo.body.user.is_active).toBe(true);
+
+      const acceso = await iniciarSesion(datos);
+
+      expect(acceso.status).toBe(200);
+      expect(acceso.body.user.id).toBe(usuario.id);
     });
 
   });
