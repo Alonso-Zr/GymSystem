@@ -9,14 +9,22 @@ import {
   getManagerAuth,
 } from '../../helpers.js';
 
-describe('HU-008 - Gestión de planes de membresía (CP-01 a CP-18)', () => {
+describe('HU-008 - Gestión de planes de membresía (CP-01 a CP-19)', () => {
   let manager;
   let client;
   const createdPlanIds = [];
 
   beforeAll(async () => {
     manager = await getManagerAuth();
-    client = await createTestClientUser();
+    client = await createTestClientUser({
+      first_name: 'Luis',
+      last_name: 'Rojas Díaz',
+      tipo_documento: 'dni',
+      numero_documento: '70080001',
+      phone: '987654321',
+      date_of_birth: '1998-04-12',
+      email: `luis.hu008.${Date.now()}@example.com`,
+    });
   });
 
   afterEach(async () => {

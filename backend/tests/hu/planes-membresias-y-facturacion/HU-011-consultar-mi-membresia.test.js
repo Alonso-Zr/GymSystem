@@ -33,8 +33,24 @@ describe('HU-011 - Consultar mi membresía (CP-01 a CP-08)', () => {
 
   beforeAll(async () => {
     manager = await getManagerAuth();
-    client = await createTestClientUser();
-    otherClient = await createTestClientUser();
+    client = await createTestClientUser({
+      first_name: 'Luis',
+      last_name: 'Rojas Díaz',
+      tipo_documento: 'dni',
+      numero_documento: '70110001',
+      phone: '987654321',
+      date_of_birth: '1998-04-12',
+      email: `luis.hu011.${Date.now()}@example.com`,
+    });
+    otherClient = await createTestClientUser({
+      first_name: 'Ana',
+      last_name: 'Torres Vega',
+      tipo_documento: 'dni',
+      numero_documento: '70110002',
+      phone: '987654321',
+      date_of_birth: '1998-04-12',
+      email: `ana.hu011.${Date.now()}@example.com`,
+    });
   });
 
   afterEach(async () => {

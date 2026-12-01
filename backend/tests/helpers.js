@@ -35,22 +35,25 @@ export const getManagerAuth = async () => {
   return cachedManagerToken;
 };
 
-export const createTestClientUser = async (customEmail = null) => {
-  const email = customEmail || `client_test_${Date.now()}_${Math.floor(Math.random() * 1000)}@gymtest.com`;
-  const dni = String(Math.floor(10000000 + Math.random() * 90000000));
-  const password = 'TestPassword123!';
+export const createTestClientUser = async (customEmailOrOverrides = null) => {
+  const overrides = typeof customEmailOrOverrides === 'string'
+    ? { email: customEmailOrOverrides }
+    : (customEmailOrOverrides || {});
+  const email = overrides.email || `client_test_${Date.now()}_${Math.floor(Math.random() * 1000)}@gymtest.com`;
+  const dni = overrides.numero_documento || String(Math.floor(10000000 + Math.random() * 90000000));
+  const password = overrides.password || 'TestPassword123!';
 
   const regRes = await api
     .post('/api/auth/register')
     .send({
       email,
       password,
-      first_name: 'Test',
-      last_name: 'Client',
-      tipo_documento: 'dni',
+      first_name: overrides.first_name || 'Test',
+      last_name: overrides.last_name || 'Client',
+      tipo_documento: overrides.tipo_documento || 'dni',
       numero_documento: dni,
-      phone: '987654321',
-      date_of_birth: '1998-04-12',
+      phone: overrides.phone || '987654321',
+      date_of_birth: overrides.date_of_birth || '1998-04-12',
       acceptTerms: true,
     });
 
