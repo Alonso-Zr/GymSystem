@@ -1,6 +1,6 @@
 # Pruebas Automatizadas (Backend)
 
-Suite de pruebas de integración y E2E por Historia de Usuario (HU) para **GymSystem**, implementada con **Vitest** y **Supertest**.
+Suite de pruebas de integración y E2E por Historia de Usuario (HU) para **GymSystem**, implementada con **Vitest** y **Supertest** (y **Playwright + Vite** para las pruebas opcionales de navegador en QR).
 
 ## Requisitos previos
 
@@ -26,14 +26,13 @@ npm run test:watch
 npx vitest run tests/hu/autenticacion-y-perfil/HU-001-registro-cliente.test.js
 ```
 
-### Ejecutar una historia por separado en PowerShell
+### Pruebas opcionales de navegador (QR con Playwright + Vite)
 
-~~~powershell
-npm.cmd test -- HU-024 --reporter=verbose
-~~~
+Las pruebas de interfaz en Chromium para `HU-022` y la parte de navegador de `HU-024` se omiten por defecto en `npm test`. Para ejecutarlas en PowerShell:
 
-Cambia el código para ejecutar otra historia. Las suites HU-002, HU-017, HU-018, HU-022 y HU-024 se ejecutan con Supabase local, sin variables de navegador. La HU-022 verifica por API la identidad de la cuenta que usa el frontend para generar el QR. La visualización del QR, la liberación de la cámara y la redirección al iniciar sesión se comprueban en el navegador por separado.
-
+```powershell
+$env:RUN_HU022_BROWSER="1"; $env:RUN_HU024_BROWSER="1"; npm test
+```
 
 ## Estructura de la suite
 

@@ -1,8 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { supabase } from '../../../src/lib/supabaseClient.js';
 import { hasValidAuthSession } from '../../../src/lib/authSession.js';
 import { api, closeDb, createTestClientUser, deleteTestUser, getManagerAuth } from '../../helpers.js';
 
+const FRONTEND_SRC = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../../frontend/src');
+const readFrontend = (relativePath) => readFileSync(resolve(FRONTEND_SRC, relativePath), 'utf8');
 
 describe('HU-002 - Iniciar y cerrar sesión (API)', () => {
   let client;
@@ -167,7 +172,8 @@ describe('HU-002 - Iniciar y cerrar sesión (API)', () => {
     expect(asManager.status).toBe(200);
   });
 
-  it('CP-09: La API acepta el mismo token en consultas simultáneas', async () => {
+  it('CP-09: La misma sesión es válida en varias pestañas a la vez', async () => {
+    // El token vive en una cookie compartida por el navegador: cada pestaña lo envía en sus peticiones
     const [tabA, tabB, tabC] = await Promise.all([
       api.get('/api/auth/me').set(client.headers),
       api.get('/api/memberships/me').set(client.headers),
@@ -200,5 +206,59 @@ describe('HU-002 - Iniciar y cerrar sesión (API)', () => {
 
     expect(withFirst.status).toBe(200);
     expect(withSecond.status).toBe(200);
+  });
+});
+
+describe('HU-002 - CP-11: Cerrar sesión (comportamiento del frontend)', () => {
+  const authContext = readFrontend('context/AuthContext.jsx');
+  const cookies = readFrontend('utils/cookies.js');
+  const apiClient = readFrontend('api/client.js');
+
+  it('logout elimina el token compartido (cookie) y el usuario guardado en el navegador', () => {
+    const logoutBody = authContext.match(/const logout = useCallback\(\(\) => \{([\s\S]*?)\n  \}, \[\]\);/)?.[1] ?? '';
+
+    expect(logoutBody).toContain('removeTokenCookie()');
+    expect(logoutBody).toContain("localStorage.removeItem('user')");
+    expect(logoutBody).toContain('setUser(null)');
+    expect(logoutBody).toContain('setToken(null)');
+  });
+
+  it('el token se guarda en una cookie (compartida entre pestañas) con vigencia limitada', () => {
+    expect(cookies).toMatch(/Cookies\.set\(TOKEN_KEY, token, \{[^}]*expires: 7[^}]*\}/);
+    expect(cookies).toContain("sameSite: 'lax'");
+    expect(cookies).toContain('Cookies.remove(TOKEN_KEY)');
+  });
+
+  it('cada petición lee el token vigente de la cookie, no una copia en memoria', () => {
+    expect(apiClient).toContain('const token = getTokenCookie();');
+    expect(apiClient).toContain('Authorization: `Bearer ${token}`');
+  });
+
+  it('al cargar la aplicación se valida la sesión con /auth/me y se limpia si es inválida', () => {
+    expect(authContext).toContain('authApi.getMe()');
+    const catchBlock = authContext.match(/\} catch \{([\s\S]*?)\} finally/)?.[1] ?? '';
+    expect(catchBlock).toContain('removeTokenCookie()');
+    expect(catchBlock).toContain("localStorage.removeItem('user')");
+  });
+});
+
+describe('HU-002 - CP-12: Protección de pantallas por sesión y rol (frontend)', () => {
+  const protectedRoute = readFrontend('routes/ProtectedRoute.jsx');
+  const router = readFrontend('routes/AppRouter.jsx');
+
+  it('sin sesión se redirige a Iniciar sesión', () => {
+    expect(protectedRoute).toMatch(/if \(!token \|\| !user\)[\s\S]*Navigate to=\{PATHS\.LOGIN\}/);
+  });
+
+  it('con un rol no permitido se muestra "Acceso restringido"', () => {
+    expect(protectedRoute).toContain('allowedRoles.includes(user.role)');
+    expect(protectedRoute).toContain('Acceso restringido');
+  });
+
+  it('las pantallas de login, registro y recuperación son públicas', () => {
+    const publicBlock = router.split('{/* Perfil de usuario')[0];
+    for (const route of ['LOGIN', 'REGISTER', 'FORGOT_PASSWORD', 'RESET_PASSWORD']) {
+      expect(publicBlock).toContain(`PATHS.${route}`);
+    }
   });
 });
