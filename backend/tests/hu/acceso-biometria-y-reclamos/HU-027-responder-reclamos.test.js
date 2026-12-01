@@ -12,7 +12,7 @@ vi.mock('../../../src/lib/mailer.js', () => ({
   sendComplaintResponseEmail: sendResponseMock,
 }));
 
-describe('HU-027 - Responder reclamos (CP-01 a CP-05)', () => {
+describe('HU-027 - Responder reclamos (CP-01 a CP-06)', () => {
   let manager;
   let client;
   const createdIds = [];
@@ -124,7 +124,7 @@ describe('HU-027 - Responder reclamos (CP-01 a CP-05)', () => {
   it('CP-04: Rechaza enviar respuesta vacía o inválida y mantiene el reclamo pendiente', async () => {
     const created = await createSampleComplaint();
 
-    for (const body of [{}, { response: '' }, { response: '   ' }, { response: 'abc' }]) {
+    for (const body of [{}, { response: '' }, { response: '   ' }]) {
       const res = await api
         .patch(`/api/complaints/${created.id}/respond`)
         .set(manager.headers)
@@ -167,5 +167,23 @@ describe('HU-027 - Responder reclamos (CP-01 a CP-05)', () => {
 
     expect(retryRes.status).toBe(200);
     expect(retryRes.body.complaint.status).toBe('RESPONDIDO');
+  });
+
+  it('CP-06: Rechaza respuesta con menos de 5 caracteres y mantiene el reclamo pendiente', async () => {
+    const created = await createSampleComplaint();
+
+    for (const shortResponse of ['Ok.', 'No', '  ab  ']) {
+      const res = await api
+        .patch(`/api/complaints/${created.id}/respond`)
+        .set(manager.headers)
+        .send({ response: shortResponse });
+
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(res.body)).toMatch(/al menos 5 caracteres/i);
+    }
+
+    const check = await pool.query('SELECT status, manager_response FROM complaints WHERE id = $1', [created.id]);
+    expect(check.rows[0].status).toBe('PENDIENTE');
+    expect(check.rows[0].manager_response).toBeNull();
   });
 });

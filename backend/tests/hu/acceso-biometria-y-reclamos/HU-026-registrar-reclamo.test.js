@@ -3,7 +3,7 @@ import { pool } from '../../../src/db/index.js';
 import { createComplaintSchema } from '../../../src/schemas/complaint.schema.js';
 import { api, closeDb, getManagerAuth } from '../../helpers.js';
 
-describe('HU-026 - Registrar reclamo o queja (CP-01 a CP-03)', () => {
+describe('HU-026 - Registrar reclamo o queja (CP-01 a CP-04)', () => {
   const createdComplaintIds = [];
 
   afterEach(async () => {
@@ -129,5 +129,18 @@ describe('HU-026 - Registrar reclamo o queja (CP-01 a CP-03)', () => {
       `SELECT id FROM complaints WHERE dni = '45127890' AND detail = ''`
     );
     expect(rows).toHaveLength(0);
+  });
+
+  it('CP-04: Detalle con menos de 5 caracteres impide el envío y muestra el motivo', async () => {
+    const res = await api.post('/api/complaints').send({
+      name: 'Carlos Mendoza',
+      dni: '45127890',
+      email: 'carlos.mendoza@example.com',
+      type: 'RECLAMO',
+      detail: 'Hola',
+    });
+
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toMatch(/al menos 5 caracteres/i);
   });
 });
