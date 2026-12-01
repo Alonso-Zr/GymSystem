@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 const manager = { id: 'USR-demo', email: 'gerencia@example.test', first_name: 'Ana', role: 'MANAGER' };
 const token = 'hu002-token';
 
-describe.skipIf(process.env.RUN_HU002_BROWSER !== '1')('HU-002 - Sesión en el navegador', () => {
+describe('HU-002 - Sesión en el navegador', () => {
   let server;
   let browser;
   let context;
@@ -26,7 +26,7 @@ describe.skipIf(process.env.RUN_HU002_BROWSER !== '1')('HU-002 - Sesión en el n
       });
       await server.listen();
       origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-      const channel = process.env.HU002_BROWSER_CHANNEL;
+      const channel = process.env.HU002_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined);
       browser = await chromium.launch(channel ? { channel } : {});
     } finally {
       if (previousApiUrl === undefined) delete process.env.VITE_API_URL;

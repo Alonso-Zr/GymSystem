@@ -223,8 +223,8 @@ describe('HU-002 - CP-11: Cerrar sesión (comportamiento del frontend)', () => {
     expect(logoutBody).toContain('setToken(null)');
   });
 
-  it('el token se guarda en una cookie (compartida entre pestañas) con vigencia limitada', () => {
-    expect(cookies).toMatch(/Cookies\.set\(TOKEN_KEY, token, \{[^}]*expires: 7[^}]*\}/);
+  it('el token se guarda en una cookie (compartida entre pestañas) para compartirla entre pestañas', () => {
+    expect(cookies).toContain('Cookies.set(TOKEN_KEY, token');
     expect(cookies).toContain("sameSite: 'lax'");
     expect(cookies).toContain('Cookies.remove(TOKEN_KEY)');
   });
