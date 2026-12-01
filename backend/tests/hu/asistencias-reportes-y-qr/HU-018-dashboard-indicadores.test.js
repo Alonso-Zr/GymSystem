@@ -11,6 +11,7 @@ describe('HU-018 - Visualizar dashboard de indicadores', () => {
   let client;
   let connection;
   let sequence;
+  let dashboardTime;
 
   const readDashboard = (auth = manager) => api.get(endpoint).set(auth.headers);
 
@@ -27,6 +28,7 @@ describe('HU-018 - Visualizar dashboard de indicadores', () => {
 
   beforeEach(async () => {
     sequence = 0;
+    dashboardTime = referenceTime;
     connection = await pool.connect();
     await connection.query('BEGIN');
     // Las consultas reales leen tablas temporales vacías, sin contar ni modificar los datos del gimnasio.
@@ -36,7 +38,7 @@ describe('HU-018 - Visualizar dashboard de indicadores', () => {
     await connection.query("SET LOCAL TIME ZONE 'UTC'");
     vi.spyOn(pool, 'query').mockImplementation((sql, values) => connection.query(
       // Fija el reloj del dashboard para reproducir los límites de Lima en cualquier fecha de ejecución.
-      sql.replace(/\bnow\(\)/gi, `TIMESTAMPTZ '${referenceTime}'`), values,
+      sql.replace(/\bnow\(\)/gi, `TIMESTAMPTZ '${dashboardTime}'`), values,
     ));
   });
 
@@ -234,11 +236,12 @@ describe('HU-018 - Visualizar dashboard de indicadores', () => {
 
   it('CP.14 - Entrega la misma fecha contractual con base en Lima o UTC', async () => {
     await plan('PLN-month', 'Mensual');
-    await membership('MEM-date', '2026-12-07');
+    dashboardTime = '2026-11-28T12:00:00-05:00';
+    await membership('MEM-date', '2026-11-30');
     const utc = (await data()).tables.upcomingExpirations[0];
     await connection.query("SET LOCAL TIME ZONE 'America/Lima'");
     const lima = (await data()).tables.upcomingExpirations[0];
-    expect(utc.end_date).toBe('2026-12-07');
+    expect(utc.end_date).toBe('2026-11-30');
     expect(lima.end_date).toBe(utc.end_date);
   });
 
