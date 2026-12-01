@@ -1,156 +1,282 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { randomInt, randomUUID } from 'node:crypto';
+
 import {
-  api, getManagerAuth, createTestClientUser, deleteTestUser, closeDb,
+  describe,
+  it,
+  expect,
+  beforeAll,
+  afterAll,
+} from 'vitest';
+
+import { randomInt, randomUUID } from 'node:crypto';
+
+import {
+  api,
+  getManagerAuth as autenticarGerente,
+  createTestClientUser as crearClientePrueba,
+  deleteTestUser as eliminarUsuarioPrueba,
+  closeDb as cerrarBaseDatos,
 } from '../../helpers.js';
 
 describe('HU-005 - Gestión de entrenadores', () => {
-  let manager;
-  let client;
-  let receptionist;
-  const createdIds = new Set();
-  const usersUrl = '/api/users';
 
-  const trainerData = (changes = {}) => ({
+  let gerente;
+  let cliente;
+  let recepcionista;
+
+  const usuariosCreados = new Set();
+  const rutaUsuarios = '/api/users';
+
+  // DATOS BASE DEL ENTRENADOR
+  const datosEntrenador = (cambios = {}) => ({
     first_name: 'Alejandro',
     last_name: 'Torres Garcia',
     tipo_documento: 'dni',
-    numero_documento: String(randomInt(10000000, 100000000)),
+    numero_documento: String(
+      randomInt(10000000, 100000000)
+    ),
     email: `hu005-${randomUUID()}@gymtest.com`,
     password: 'TestGym123!',
     specialty: 'Yoga',
     phone: '900000001',
     date_of_birth: '1995-05-15',
     role: 'TRAINER',
-    ...changes,
+    ...cambios,
   });
 
-  const register = async (data, headers = manager.headers) => {
-    const res = await api.post(usersUrl).set(headers).send(data);
-    if (res.body.user?.id) createdIds.add(res.body.user.id);
-    return res;
+  // FUNCIONES AUXILIARES
+  const registrar = async (
+    datos,
+    cabeceras = gerente.headers
+  ) => {
+
+    const respuesta = await api.post(rutaUsuarios)
+      .set(cabeceras)
+      .send(datos);
+
+    if (respuesta.body.user?.id) {
+      usuariosCreados.add(respuesta.body.user.id);
+    }
+
+    return respuesta;
+
   };
 
-  const createTrainer = async (changes = {}) => {
-    const data = trainerData(changes);
-    const res = await register(data);
-    expect(res.status).toBe(201);
-    expect(res.body.user.id).toBeDefined();
-    return { data, user: res.body.user };
-  };
+  const crearEntrenador = async (cambios = {}) => {
 
-  const detail = (id, headers = manager.headers) =>
-    api.get(`${usersUrl}/${id}`).set(headers);
+    const datos = datosEntrenador(cambios);
+    const respuesta = await registrar(datos);
 
-  const update = (id, changes, headers = manager.headers) =>
-    api.patch(`${usersUrl}/${id}`).set(headers).send(changes);
+    expect(respuesta.status).toBe(201);
+    expect(respuesta.body.user.id).toBeDefined();
 
-  beforeAll(async () => {
-    manager = await getManagerAuth();
-    client = await createTestClientUser();
-
-    if (client.user?.id) createdIds.add(client.user.id);
-
-    expect(client.token).toBeTruthy();
-
-    const data = trainerData({
-      role: 'RECEPTIONIST',
-      specialty: undefined
-    });
-
-    const res = await register(data);
-
-    expect(res.status).toBe(201);
-
-    const login = await api.post('/api/auth/login').send({
-      email: data.email,
-      password: data.password,
-    });
-
-    expect(login.status).toBe(200);
-    expect(login.body.access_token).toBeTruthy();
-
-    receptionist = {
-      Authorization: `Bearer ${login.body.access_token}`
+    return {
+      datos,
+      usuario: respuesta.body.user,
     };
+
+  };
+
+  const consultar = (
+    identificador,
+    cabeceras = gerente.headers
+  ) =>
+    api.get(`${rutaUsuarios}/${identificador}`)
+      .set(cabeceras);
+
+  const actualizar = (
+    identificador,
+    cambios,
+    cabeceras = gerente.headers
+  ) =>
+    api.patch(`${rutaUsuarios}/${identificador}`)
+      .set(cabeceras)
+      .send(cambios);
+
+  // Presentar los datos en español para la demostración.
+  const presentarEntrenador = (usuario) => ({
+    Nombres: usuario.first_name,
+    Apellidos: usuario.last_name,
+    Documento: usuario.numero_documento,
+    Correo: usuario.email,
+    Celular: usuario.phone,
+    Nacimiento: usuario.date_of_birth,
+    Especialidad: usuario.specialty,
+    Rol: usuario.role === 'TRAINER'
+      ? 'Entrenador'
+      : usuario.role,
+    Estado: usuario.is_active
+      ? 'Activo'
+      : 'Inactivo',
   });
 
+  // PREPARACIÓN DE LAS PRUEBAS
+  beforeAll(async () => {
+
+    gerente = await autenticarGerente();
+
+    cliente = await crearClientePrueba();
+
+    if (cliente.user?.id) {
+      usuariosCreados.add(cliente.user.id);
+    }
+
+    expect(cliente.token).toBeTruthy();
+
+    const datosRecepcionista = datosEntrenador({
+      role: 'RECEPTIONIST',
+      specialty: undefined,
+    });
+
+    const respuesta = await registrar(
+      datosRecepcionista
+    );
+
+    expect(respuesta.status).toBe(201);
+
+    const sesion = await api.post('/api/auth/login')
+      .send({
+        email: datosRecepcionista.email,
+        password: datosRecepcionista.password,
+      });
+
+    expect(sesion.status).toBe(200);
+    expect(sesion.body.access_token).toBeTruthy();
+
+    recepcionista = {
+      Authorization:
+        `Bearer ${sesion.body.access_token}`,
+    };
+
+  });
+
+  // LIMPIEZA DE LOS DATOS DE PRUEBA
   afterAll(async () => {
-    for (const id of createdIds) await deleteTestUser(id);
-    await closeDb();
-  });
 
+    for (const identificador of usuariosCreados) {
+      await eliminarUsuarioPrueba(identificador);
+    }
+
+    await cerrarBaseDatos();
+
+  });
   // AUTENTICACIÓN Y PERMISOS
   describe('Autenticación y permisos', () => {
 
-    it('Rechaza el listado sin autenticación (401)', async () => {
-      const res = await api.get(usersUrl);
+    it('HU-005-CP-01: Rechaza el listado sin autenticación', async () => {
 
-      expect(res.status).toBe(401);
+      const respuesta = await api.get(rutaUsuarios);
+
+      expect(respuesta.status).toBe(401);
+
     });
 
-    it('Rechaza el registro sin autenticación (401)', async () => {
-      const res = await register(trainerData(), {});
+    it('HU-005-CP-02: Rechaza el registro sin autenticación', async () => {
 
-      expect(res.status).toBe(401);
+      const respuesta = await registrar(
+        datosEntrenador(),
+        {}
+      );
+
+      expect(respuesta.status).toBe(401);
+
     });
 
-    it('Impide al cliente consultar el listado (403)', async () => {
-      const res = await api.get(usersUrl).set(client.headers);
+    it('HU-005-CP-03: Impide al cliente consultar el listado', async () => {
 
-      expect(res.status).toBe(403);
+      const respuesta = await api.get(rutaUsuarios)
+        .set(cliente.headers);
+
+      expect(respuesta.status).toBe(403);
+
     });
 
-    it('Impide al cliente registrar entrenadores (403)', async () => {
-      const res = await register(trainerData(), client.headers);
+    it('HU-005-CP-04: Impide al cliente registrar entrenadores', async () => {
 
-      expect(res.status).toBe(403);
+      const respuesta = await registrar(
+        datosEntrenador(),
+        cliente.headers
+      );
+
+      expect(respuesta.status).toBe(403);
+
     });
 
-    it('Impide al recepcionista registrar entrenadores (403)', async () => {
-      const res = await register(trainerData(), receptionist);
+    it('HU-005-CP-05: Impide al recepcionista registrar entrenadores', async () => {
 
-      expect(res.status).toBe(403);
+      const respuesta = await registrar(
+        datosEntrenador(),
+        recepcionista
+      );
+
+      expect(respuesta.status).toBe(403);
+
     });
 
-    it('El listado del recepcionista no incluye entrenadores (200)', async () => {
-      const { user } = await createTrainer();
+    it('HU-005-CP-06: El listado del recepcionista no incluye entrenadores', async () => {
 
-      const res = await api.get(usersUrl).set(receptionist);
+      const { usuario } = await crearEntrenador();
 
-      expect(res.status).toBe(200);
+      const respuesta = await api.get(rutaUsuarios)
+        .set(recepcionista);
 
-      expect(res.body.users).toEqual(expect.arrayContaining([
-        expect.objectContaining({
-          id: client.user.id,
-          role: 'CLIENT'
-        }),
-      ]));
+      expect(respuesta.status).toBe(200);
 
-      expect(res.body.users.some(u => u.id === user.id)).toBe(false);
+      expect(respuesta.body.users).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: cliente.user.id,
+            role: 'CLIENT',
+          }),
+        ])
+      );
 
-      expect(res.body.users.every(u => u.role === 'CLIENT')).toBe(true);
+      expect(
+        respuesta.body.users.some(
+          persona => persona.id === usuario.id
+        )
+      ).toBe(false);
+
+      expect(
+        respuesta.body.users.every(
+          persona => persona.role === 'CLIENT'
+        )
+      ).toBe(true);
+
     });
 
-    it('Impide al cliente y al recepcionista consultar o editar otro entrenador (403)', async () => {
-      const { user } = await createTrainer();
+    it('HU-005-CP-07: Impide consultar o editar otro entrenador sin permisos', async () => {
 
-      for (const headers of [client.headers, receptionist]) {
-        expect((await detail(user.id, headers)).status).toBe(403);
+      const { usuario } = await crearEntrenador();
 
-        expect(
-          (await update(
-            user.id,
-            { specialty: 'Pilates' },
-            headers
-          )).status
-        ).toBe(403);
+      for (const cabeceras of [
+        cliente.headers,
+        recepcionista,
+      ]) {
+
+        const consulta = await consultar(
+          usuario.id,
+          cabeceras
+        );
+
+        expect(consulta.status).toBe(403);
+
+        const modificacion = await actualizar(
+          usuario.id,
+          { specialty: 'Pilates' },
+          cabeceras
+        );
+
+        expect(modificacion.status).toBe(403);
+
       }
 
-      const res = await detail(user.id);
+      const respuesta = await consultar(usuario.id);
 
-      expect(res.status).toBe(200);
-      expect(res.body.user.specialty).toBe('Yoga');
+      expect(respuesta.status).toBe(200);
+
+      expect(respuesta.body.user.specialty)
+        .toBe('Yoga');
+
     });
 
   });
@@ -158,79 +284,193 @@ describe('HU-005 - Gestión de entrenadores', () => {
   // REGISTRO Y CONSULTA
   describe('Registro y consulta', () => {
 
-    it('Registra un entrenador con datos válidos y conserva sus datos (201/200)', async () => {
-      const { data, user } = await createTrainer();
+    it('HU-005-CP-08: Registra un entrenador con datos válidos y conserva sus datos', async () => {
 
-      const expected = {
-        email: data.email,
-        first_name: data.first_name,
-        last_name: data.last_name,
-        tipo_documento: data.tipo_documento,
-        numero_documento: data.numero_documento,
-        phone: data.phone,
-        date_of_birth: data.date_of_birth,
-        role: 'TRAINER',
+      // Datos de entrada de la prueba.
+
+      const entrada = {
+        first_name: 'Alejandro',
+        last_name: 'Torres Garcia',
+        tipo_documento: 'dni',
+        phone: '900000001',
+        date_of_birth: '1995-05-15',
         specialty: 'Yoga',
+        password: 'TestGym123!',
+        role: 'TRAINER',
+      };
+
+      // Registrar al entrenador.
+
+      const { datos, usuario } =
+        await crearEntrenador(entrada);
+
+      // Resultado esperado.
+
+      const resultadoEsperado = {
+        first_name: 'Alejandro',
+        last_name: 'Torres Garcia',
+        tipo_documento: 'dni',
+        numero_documento: datos.numero_documento,
+        email: datos.email,
+        phone: '900000001',
+        date_of_birth: '1995-05-15',
+        specialty: 'Yoga',
+        role: 'TRAINER',
         is_active: true,
       };
 
-      expect(user).toMatchObject(expected);
+      expect(usuario).toMatchObject(
+        resultadoEsperado
+      );
 
-      const res = await detail(user.id);
+      // Consultar los datos almacenados.
 
-      expect(res.status).toBe(200);
+      const respuesta = await consultar(usuario.id);
 
-      expect(res.body.user).toMatchObject({
-        id: user.id,
-        ...expected
+      expect(respuesta.status).toBe(200);
+
+      const resultadoObtenido =
+        respuesta.body.user;
+
+      // Mostrar los datos de entrada y los resultados.
+      // No se muestran contraseñas ni sesiones.
+
+      console.log(
+        'HU-005-CP-08 | Datos de entrada:',
+        presentarEntrenador({
+          ...datos,
+          is_active: true,
+        })
+      );
+
+      console.log(
+        'HU-005-CP-08 | Resultado esperado:',
+        presentarEntrenador(resultadoEsperado)
+      );
+
+      console.log(
+        'HU-005-CP-08 | Resultado obtenido:',
+        presentarEntrenador(resultadoObtenido)
+      );
+
+      // Comparar todos los datos.
+
+      expect(resultadoObtenido).toMatchObject({
+        id: usuario.id,
+        ...resultadoEsperado,
       });
+
     });
 
-    it('Registra un entrenador sin teléfono (201)', async () => {
-      const { user } = await createTrainer({
-        phone: undefined
+    it('HU-005-CP-09: Registra un entrenador sin teléfono', async () => {
+
+      const { usuario } = await crearEntrenador({
+        phone: undefined,
       });
 
-      expect(user.phone).toBeNull();
+      expect(usuario.phone).toBeNull();
 
-      const res = await detail(user.id);
+      const respuesta = await consultar(usuario.id);
 
-      expect(res.status).toBe(200);
-      expect(res.body.user.phone).toBeNull();
+      expect(respuesta.status).toBe(200);
+      expect(respuesta.body.user.phone).toBeNull();
+
     });
 
-    it('Lista dos entrenadores con sus respectivas especialidades (200)', async () => {
-      const { user: first } = await createTrainer({
-        specialty: 'Yoga'
+    it('HU-005-CP-10: Lista dos entrenadores con sus respectivas especialidades', async () => {
+
+      // Primer entrenador
+
+      const { usuario: entrenadorUno } =
+        await crearEntrenador({
+          first_name: 'Alejandro',
+          specialty: 'Yoga',
+        });
+
+      // Segundo entrenador
+
+      const { usuario: entrenadorDos } =
+        await crearEntrenador({
+          first_name: 'Valeria',
+          specialty: 'Crossfit',
+        });
+
+      const respuesta = await api.get(rutaUsuarios)
+        .set(gerente.headers);
+
+      expect(respuesta.status).toBe(200);
+
+      const resultadoEsperado = [
+        {
+          Nombres: 'Alejandro',
+          Especialidad: 'Yoga',
+        },
+        {
+          Nombres: 'Valeria',
+          Especialidad: 'Crossfit',
+        },
+      ];
+
+      const resultadoObtenido = [
+        entrenadorUno.id,
+        entrenadorDos.id,
+      ].map(identificador => {
+
+        const entrenador = respuesta.body.users.find(
+          persona => persona.id === identificador
+        );
+
+        return {
+          Nombres: entrenador?.first_name,
+          Especialidad: entrenador?.specialty,
+        };
+
       });
 
-      const { user: second } = await createTrainer({
-        first_name: 'Valeria',
-        specialty: 'Crossfit'
-      });
+      console.log(
+        'HU-005-CP-10 | Resultado esperado:',
+        resultadoEsperado
+      );
 
-      const res = await api.get(usersUrl).set(manager.headers);
+      console.log(
+        'HU-005-CP-10 | Resultado obtenido:',
+        resultadoObtenido
+      );
 
-      expect(res.status).toBe(200);
+      expect(resultadoObtenido).toEqual(
+        resultadoEsperado
+      );
 
-      expect(res.body.users).toEqual(expect.arrayContaining([
-        expect.objectContaining({
-          id: first.id,
-          role: 'TRAINER',
-          specialty: 'Yoga'
-        }),
-        expect.objectContaining({
-          id: second.id,
-          role: 'TRAINER',
-          specialty: 'Crossfit'
-        }),
-      ]));
+      expect(respuesta.body.users).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: entrenadorUno.id,
+            first_name: 'Alejandro',
+            role: 'TRAINER',
+            specialty: 'Yoga',
+          }),
+          expect.objectContaining({
+            id: entrenadorDos.id,
+            first_name: 'Valeria',
+            role: 'TRAINER',
+            specialty: 'Crossfit',
+          }),
+        ])
+      );
+
     });
 
-    it('Devuelve 404 al consultar un ID inexistente', async () => {
-      const res = await detail(`USR-${randomUUID().slice(0, 18)}`);
+    it('HU-005-CP-11: Consulta de un ID inexistente', async () => {
 
-      expect(res.status).toBe(404);
+      const identificadorInexistente =
+        `USR-${randomUUID().slice(0, 18)}`;
+
+      const respuesta = await consultar(
+        identificadorInexistente
+      );
+
+      expect(respuesta.status).toBe(404);
+
     });
 
   });
@@ -239,53 +479,149 @@ describe('HU-005 - Gestión de entrenadores', () => {
   describe('Validaciones de registro', () => {
 
     it.each([
-      ['nombre vacío', 'first_name', ''],
-      ['apellido vacío', 'last_name', ''],
-      ['DNI de 7 dígitos', 'numero_documento', '1234567'],
-      ['DNI de ceros', 'numero_documento', '00000000'],
-      ['correo inválido', 'email', 'miguel@'],
-      ['contraseña corta', 'password', 'Test123'],
-      ['especialidad ausente', 'specialty', undefined],
-      ['especialidad vacía', 'specialty', ''],
-      ['especialidad de un carácter', 'specialty', 'A'],
-      ['teléfono inválido', 'phone', '800000004'],
-      ['menor de edad', 'date_of_birth', `${new Date().getFullYear() - 10}-03-10`],
-      ['fecha inexistente', 'date_of_birth', '1995-02-30'],
 
-    ])('Rechaza %s (400)', async (_name, field, value) => {
+      [
+        'HU-005-CP-12',
+        'nombre vacío',
+        'first_name',
+        '',
+      ],
 
-      const res = await register(trainerData({
-        [field]: value
-      }));
+      [
+        'HU-005-CP-13',
+        'apellido vacío',
+        'last_name',
+        '',
+      ],
 
-      expect(res.status).toBe(400);
+      [
+        'HU-005-CP-14',
+        'DNI de 7 dígitos',
+        'numero_documento',
+        '1234567',
+      ],
 
-      expect(res.body.details).toEqual(expect.arrayContaining([
-        expect.objectContaining({ field }),
-      ]));
+      [
+        'HU-005-CP-15',
+        'DNI de ceros',
+        'numero_documento',
+        '00000000',
+      ],
+
+      [
+        'HU-005-CP-16',
+        'correo inválido',
+        'email',
+        'miguel@',
+      ],
+
+      [
+        'HU-005-CP-17',
+        'contraseña corta',
+        'password',
+        'Test123',
+      ],
+
+      [
+        'HU-005-CP-18',
+        'especialidad ausente',
+        'specialty',
+        undefined,
+      ],
+
+      [
+        'HU-005-CP-19',
+        'especialidad vacía',
+        'specialty',
+        '',
+      ],
+
+      [
+        'HU-005-CP-20',
+        'especialidad de un carácter',
+        'specialty',
+        'A',
+      ],
+
+      [
+        'HU-005-CP-21',
+        'teléfono inválido',
+        'phone',
+        '800000004',
+      ],
+
+      [
+        'HU-005-CP-22',
+        'menor de edad',
+        'date_of_birth',
+        `${new Date().getFullYear() - 10}-03-10`,
+      ],
+
+      [
+        'HU-005-CP-23',
+        'fecha inexistente',
+        'date_of_birth',
+        '1995-02-30',
+      ],
+
+    ])('%s: Rechaza %s', async (
+      codigo,
+      nombreCaso,
+      campo,
+      valor
+    ) => {
+
+      const datos = datosEntrenador({
+        [campo]: valor,
+      });
+
+      const respuesta = await registrar(datos);
+
+      expect(respuesta.status).toBe(400);
+
+      expect(respuesta.body.details).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            field: campo,
+          }),
+        ])
+      );
 
     });
 
-    it('Rechaza un correo duplicado (409)', async () => {
-      const { user } = await createTrainer();
+    it('HU-005-CP-24: Rechaza un correo duplicado', async () => {
 
-      const res = await register(trainerData({
-        email: user.email
-      }));
+      const { usuario } = await crearEntrenador();
 
-      expect(res.status).toBe(409);
-      expect(res.body.error).toMatch(/correo/i);
+      const respuesta = await registrar(
+        datosEntrenador({
+          email: usuario.email,
+        })
+      );
+
+      expect(respuesta.status).toBe(409);
+
+      expect(respuesta.body.error)
+        .toMatch(/correo/i);
+
     });
 
-    it('Rechaza un DNI duplicado (409)', async () => {
-      const { user } = await createTrainer();
+    it('HU-005-CP-25: Rechaza un DNI duplicado', async () => {
 
-      const res = await register(trainerData({
-        numero_documento: user.numero_documento
-      }));
+      const { usuario } = await crearEntrenador();
 
-      expect(res.status).toBe(409);
-      expect(res.body.error).toMatch(/documento/i);
+      const respuesta = await registrar(
+        datosEntrenador({
+          numero_documento:
+            usuario.numero_documento,
+        })
+      );
+
+      expect(respuesta.status).toBe(409);
+
+      expect(respuesta.body.error)
+        .toMatch(/documento/i);
+
     });
 
   });
@@ -293,104 +629,229 @@ describe('HU-005 - Gestión de entrenadores', () => {
   // EDICIÓN Y ESTADO
   describe('Edición y estado', () => {
 
-    it('Actualiza datos personales y especialidad y verifica persistencia (200)', async () => {
-      const { user } = await createTrainer();
+    it('HU-005-CP-26: Actualiza datos personales y especialidad y verifica persistencia', async () => {
 
-      const changes = {
+      const { usuario } = await crearEntrenador();
+
+      // Datos que serán modificados.
+
+      const cambios = {
         first_name: 'Alejandro Jose',
         specialty: 'Pilates',
-        phone: '900000003'
+        phone: '900000003',
       };
 
-      const res = await update(user.id, changes);
+      const respuesta = await actualizar(
+        usuario.id,
+        cambios
+      );
 
-      expect(res.status).toBe(200);
+      expect(respuesta.status).toBe(200);
 
-      expect(res.body.user).toMatchObject({
-        id: user.id,
+      expect(respuesta.body.user).toMatchObject({
+        id: usuario.id,
         role: 'TRAINER',
-        ...changes
+        ...cambios,
       });
 
-      const saved = await detail(user.id);
+      // Consultar los datos actualizados.
 
-      expect(saved.status).toBe(200);
-      expect(saved.body.user).toMatchObject(changes);
+      const consulta = await consultar(usuario.id);
+
+      expect(consulta.status).toBe(200);
+
+      // Resultado esperado.
+
+      const resultadoEsperado = {
+        Nombres: 'Alejandro Jose',
+        Especialidad: 'Pilates',
+        Celular: '900000003',
+      };
+
+      // Resultado obtenido.
+
+      const resultadoObtenido = {
+        Nombres: consulta.body.user.first_name,
+        Especialidad: consulta.body.user.specialty,
+        Celular: consulta.body.user.phone,
+      };
+
+      console.log(
+        'HU-005-CP-26 | Datos originales:',
+        {
+          Nombres: 'Alejandro',
+          Especialidad: 'Yoga',
+          Celular: '900000001',
+        }
+      );
+
+      console.log(
+        'HU-005-CP-26 | Resultado esperado:',
+        resultadoEsperado
+      );
+
+      console.log(
+        'HU-005-CP-26 | Resultado obtenido:',
+        resultadoObtenido
+      );
+
+      expect(resultadoObtenido).toEqual(
+        resultadoEsperado
+      );
+
+      expect(consulta.body.user).toMatchObject({
+        id: usuario.id,
+        role: 'TRAINER',
+        ...cambios,
+      });
+
     });
 
-    it('Rechaza una especialidad inválida al editar (400)', async () => {
-      const { user } = await createTrainer();
+    it('HU-005-CP-27: Rechaza una especialidad inválida al editar', async () => {
 
-      const res = await update(user.id, {
-        specialty: ''
-      });
+      const { usuario } = await crearEntrenador();
 
-      expect(res.status).toBe(400);
+      const respuesta = await actualizar(
+        usuario.id,
+        {
+          specialty: '',
+        }
+      );
 
-      const saved = await detail(user.id);
+      expect(respuesta.status).toBe(400);
 
-      expect(saved.status).toBe(200);
-      expect(saved.body.user.specialty).toBe('Yoga');
+      const consulta = await consultar(usuario.id);
+
+      expect(consulta.status).toBe(200);
+
+      expect(consulta.body.user.specialty)
+        .toBe('Yoga');
+
     });
 
-    it('Rechaza la edición con DNI duplicado (409)', async () => {
-      const { user: first } = await createTrainer();
-      const { user: second } = await createTrainer();
+    it('HU-005-CP-28: Rechaza la edición con DNI duplicado', async () => {
 
-      const res = await update(second.id, {
-        numero_documento: first.numero_documento
-      });
+      const { usuario: entrenadorUno } =
+        await crearEntrenador();
 
-      expect(res.status).toBe(409);
+      const { usuario: entrenadorDos } =
+        await crearEntrenador();
 
-      const saved = await detail(second.id);
+      const respuesta = await actualizar(
+        entrenadorDos.id,
+        {
+          numero_documento:
+            entrenadorUno.numero_documento,
+        }
+      );
 
-      expect(saved.status).toBe(200);
+      expect(respuesta.status).toBe(409);
 
-      expect(saved.body.user.numero_documento)
-        .toBe(second.numero_documento);
+      const consulta = await consultar(
+        entrenadorDos.id
+      );
+
+      expect(consulta.status).toBe(200);
+
+      expect(consulta.body.user.numero_documento)
+        .toBe(entrenadorDos.numero_documento);
+
     });
 
-    it('Desactiva y reactiva la cuenta, verifica persistencia y acceso (200/403)', async () => {
-      const { user, data } = await createTrainer();
+    it('HU-005-CP-29: Desactiva y reactiva la cuenta, verifica persistencia y acceso', async () => {
 
-      const login = () => api.post('/api/auth/login').send({
-        email: data.email,
-        password: data.password
-      });
+      const { usuario, datos } =
+        await crearEntrenador();
 
-      expect((await login()).status).toBe(200);
+      const iniciarSesion = () =>
+        api.post('/api/auth/login')
+          .send({
+            email: datos.email,
+            password: datos.password,
+          });
 
-      const off = await update(user.id, {
-        is_active: false
-      });
+      // Comprobar el acceso inicial.
 
-      expect(off.status).toBe(200);
-      expect(off.body.user.is_active).toBe(false);
+      const sesionInicial = await iniciarSesion();
 
-      const inactive = await detail(user.id);
+      expect(sesionInicial.status).toBe(200);
 
-      expect(inactive.status).toBe(200);
-      expect(inactive.body.user.is_active).toBe(false);
+      expect(sesionInicial.body.access_token)
+        .toBeTruthy();
 
-      expect((await login()).status).toBe(403);
+      // Desactivar al entrenador.
 
-      const on = await update(user.id, {
-        is_active: true
-      });
+      const desactivacion = await actualizar(
+        usuario.id,
+        {
+          is_active: false,
+        }
+      );
 
-      expect(on.status).toBe(200);
-      expect(on.body.user.is_active).toBe(true);
+      expect(desactivacion.status).toBe(200);
 
-      const active = await detail(user.id);
+      expect(desactivacion.body.user.is_active)
+        .toBe(false);
 
-      expect(active.status).toBe(200);
-      expect(active.body.user.is_active).toBe(true);
+      const cuentaInactiva = await consultar(
+        usuario.id
+      );
 
-      const access = await login();
+      expect(cuentaInactiva.status).toBe(200);
 
-      expect(access.status).toBe(200);
-      expect(access.body.user.id).toBe(user.id);
+      expect(cuentaInactiva.body.user.is_active)
+        .toBe(false);
+
+      // Comprobar que no puede iniciar sesión.
+
+      const accesoDenegado = await iniciarSesion();
+
+      expect(accesoDenegado.status).toBe(403);
+
+      // Comprobar que la sesión anterior
+      // tampoco permite el acceso.
+
+      const sesionAnterior = await api
+        .get('/api/auth/me')
+        .set({
+          Authorization:
+            `Bearer ${sesionInicial.body.access_token}`,
+        });
+
+      expect(sesionAnterior.status).toBe(403);
+
+      // Reactivar al entrenador.
+
+      const reactivacion = await actualizar(
+        usuario.id,
+        {
+          is_active: true,
+        }
+      );
+
+      expect(reactivacion.status).toBe(200);
+
+      expect(reactivacion.body.user.is_active)
+        .toBe(true);
+
+      const cuentaActiva = await consultar(
+        usuario.id
+      );
+
+      expect(cuentaActiva.status).toBe(200);
+
+      expect(cuentaActiva.body.user.is_active)
+        .toBe(true);
+
+      // Comprobar que recuperó el acceso.
+
+      const accesoRecuperado = await iniciarSesion();
+
+      expect(accesoRecuperado.status).toBe(200);
+
+      expect(accesoRecuperado.body.user.id)
+        .toBe(usuario.id);
+
     });
 
   });

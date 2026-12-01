@@ -1,76 +1,94 @@
+
 import {
-  describe,
-  it,
-  expect,
-  beforeAll,
-  afterAll,
+  describe, it, expect, beforeAll, afterAll
 } from 'vitest';
 
 import { randomInt, randomUUID } from 'node:crypto';
 
 import {
   api,
-  getManagerAuth,
-  createTestClientUser,
-  deleteTestUser,
-  closeDb,
+  getManagerAuth as autenticarGerente,
+  createTestClientUser as crearClientePrueba,
+  deleteTestUser as eliminarUsuarioPrueba,
+  closeDb as cerrarBaseDatos,
 } from '../../helpers.js';
 
 import { pool } from '../../../src/db/index.js';
 
 describe('HU-013 - Configurar parámetros del gimnasio', () => {
 
-  let manager;
-  let client;
-  let receptionist;
-  let trainer;
+  let gerente;
+  let cliente;
+  let recepcionista;
+  let entrenador;
 
-  let previousSettings = null;
-  let snapshotTaken = false;
-  let classId;
+  let configuracionOriginal = null;
+  let respaldoRealizado = false;
+  let identificadorClase;
 
-  const createdIds = new Set();
-  const settingsUrl = '/api/settings';
+  const usuariosCreados = new Set();
+  const rutaConfiguracion = '/api/settings';
 
-  // Configuración amplia para no interferir
-  // con las clases existentes en el entorno local.
-  const validSettings = {
+  // DATOS BASE DE PRUEBA
+
+  const configuracionBase = {
     maxCapacity: 80,
     totalRooms: 50,
     openingTime: '00:00',
     closingTime: '23:59',
   };
 
-  const getSettings = (headers = manager.headers) =>
-    api.get(settingsUrl).set(headers);
+  // FUNCIONES AUXILIARES
 
-  const saveSettings = (
-    changes = {},
-    headers = manager.headers
-  ) =>
-    api.put(settingsUrl)
-      .set(headers)
-      .send({
-        ...validSettings,
-        ...changes,
-      });
+  const consultarConfiguracion = (
+    cabeceras = gerente.headers
+  ) => api.get(rutaConfiguracion)
+    .set(cabeceras);
 
-  const onboarding = (
-    changes = {},
-    headers = manager.headers
-  ) =>
-    api.post(`${settingsUrl}/onboarding`)
-      .set(headers)
-      .send({
-        ...validSettings,
-        acceptTerms: true,
-        ...changes,
-      });
+  const guardarConfiguracion = (
+    cambios = {},
+    cabeceras = gerente.headers
+  ) => api.put(rutaConfiguracion)
+    .set(cabeceras)
+    .send({
+      ...configuracionBase,
+      ...cambios,
+    });
 
-  // Crear personal temporal.
-  const createStaff = async (role) => {
+  const configurarPorPrimeraVez = (
+    cambios = {},
+    cabeceras = gerente.headers
+  ) => api.post(`${rutaConfiguracion}/onboarding`)
+    .set(cabeceras)
+    .send({
+      ...configuracionBase,
+      acceptTerms: true,
+      ...cambios,
+    });
 
-    const data = {
+  const presentar = configuracion => ({
+    Aforo: configuracion.maxCapacity,
+    Salas: configuracion.totalRooms,
+    Apertura: configuracion.openingTime,
+    Cierre: configuracion.closingTime,
+  });
+
+  const mostrar = (codigo, entrada, esperado, obtenido) => {
+    console.log(`${codigo} | Datos de entrada:`, entrada);
+    console.log(`${codigo} | Resultado esperado:`, esperado);
+    console.log(`${codigo} | Resultado obtenido:`, obtenido);
+  };
+
+  const caso = (numero, titulo, ejecutar) => {
+    it(
+      `HU-013-CP-${String(numero).padStart(2, '0')}: ${titulo}`,
+      ejecutar
+    );
+  };
+
+  const crearPersonal = async rol => {
+
+    const datos = {
       first_name: 'Luis',
       last_name: 'Pruebas',
       tipo_documento: 'dni',
@@ -81,89 +99,113 @@ describe('HU-013 - Configurar parámetros del gimnasio', () => {
       password: 'TestGym123!',
       phone: '900000009',
       date_of_birth: '1995-05-15',
-      role,
-      ...(role === 'TRAINER'
+      role: rol,
+      ...(rol === 'TRAINER'
         ? { specialty: 'Yoga' }
         : {}),
     };
 
-    const res = await api.post('/api/users')
-      .set(manager.headers)
-      .send(data);
+    const respuesta = await api.post('/api/users')
+      .set(gerente.headers)
+      .send(datos);
 
-    if (res.body.user?.id) {
-      createdIds.add(res.body.user.id);
+    if (respuesta.body.user?.id) {
+      usuariosCreados.add(respuesta.body.user.id);
     }
 
-    expect(res.status).toBe(201);
+    expect(respuesta.status).toBe(201);
 
-    const session = await api.post('/api/auth/login')
+    const sesion = await api.post('/api/auth/login')
       .send({
-        email: data.email,
-        password: data.password,
+        email: datos.email,
+        password: datos.password,
       });
 
-    expect(session.status).toBe(200);
-    expect(session.body.access_token).toBeTruthy();
+    expect(sesion.status).toBe(200);
+    expect(sesion.body.access_token).toBeTruthy();
 
     return {
-      user: res.body.user,
+      usuario: respuesta.body.user,
       headers: {
-        Authorization: `Bearer ${session.body.access_token}`,
+        Authorization: `Bearer ${sesion.body.access_token}`,
       },
     };
-
   };
 
-  // Restaurar exactamente la configuración original.
-  const restoreSettings = async () => {
+  const cabecerasRol = rol => ({
+    Gerente: gerente.headers,
+    Cliente: cliente.headers,
+    Recepcionista: recepcionista.headers,
+    Entrenador: entrenador.headers,
+  })[rol];
 
-    await pool.query(
-      "DELETE FROM gym_settings WHERE id = 'default'"
-    );
+  // RESTAURAR CONFIGURACIÓN ORIGINAL
 
-    if (previousSettings) {
+  const restaurarConfiguracion = async () => {
 
-      await pool.query(`
-        INSERT INTO gym_settings (
-          id,
-          max_capacity,
-          total_rooms,
-          opening_time,
-          closing_time,
-          is_configured,
-          terms_accepted_at,
-          configured_by,
-          updated_at
-        )
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-      `, [
-        previousSettings.id,
-        previousSettings.max_capacity,
-        previousSettings.total_rooms,
-        previousSettings.opening_time,
-        previousSettings.closing_time,
-        previousSettings.is_configured,
-        previousSettings.terms_accepted_at,
-        previousSettings.configured_by,
-        previousSettings.updated_at,
-      ]);
+    if (!configuracionOriginal) {
 
+      await pool.query(
+        "DELETE FROM gym_settings WHERE id = 'default'"
+      );
+
+      return;
     }
 
+    const original = configuracionOriginal;
+
+    await pool.query(`
+      INSERT INTO gym_settings (
+        id,
+        max_capacity,
+        total_rooms,
+        opening_time,
+        closing_time,
+        is_configured,
+        terms_accepted_at,
+        configured_by,
+        updated_at
+      )
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+      ON CONFLICT (id) DO UPDATE SET
+        max_capacity = EXCLUDED.max_capacity,
+        total_rooms = EXCLUDED.total_rooms,
+        opening_time = EXCLUDED.opening_time,
+        closing_time = EXCLUDED.closing_time,
+        is_configured = EXCLUDED.is_configured,
+        terms_accepted_at = EXCLUDED.terms_accepted_at,
+        configured_by = EXCLUDED.configured_by,
+        updated_at = EXCLUDED.updated_at
+    `, [
+      original.id,
+      original.max_capacity,
+      original.total_rooms,
+      original.opening_time,
+      original.closing_time,
+      original.is_configured,
+      original.terms_accepted_at,
+      original.configured_by,
+      original.updated_at,
+    ]);
   };
 
-  // PREPARACIÓN Y LIMPIEZA
+  // PREPARACIÓN
+
   beforeAll(async () => {
 
-    // Protección para evitar modificar una BD remota.
-    const localHosts = ['localhost', '127.0.0.1'];
+    // Estas pruebas deben ejecutarse exclusivamente
+    // en una base de datos local.
+
+    const servidoresLocales = [
+      'localhost',
+      '127.0.0.1',
+    ];
 
     if (
-      !localHosts.includes(
+      !servidoresLocales.includes(
         new URL(process.env.DATABASE_URL).hostname
       ) ||
-      !localHosts.includes(
+      !servidoresLocales.includes(
         new URL(process.env.SUPABASE_URL).hostname
       )
     ) {
@@ -172,34 +214,37 @@ describe('HU-013 - Configurar parámetros del gimnasio', () => {
       );
     }
 
-    // Guardar configuración original.
-    const previous = await pool.query(
+    // Guardar una copia de los parámetros originales.
+
+    const respaldo = await pool.query(
       "SELECT * FROM gym_settings WHERE id = 'default'"
     );
 
-    previousSettings = previous.rows[0] || null;
-    snapshotTaken = true;
+    configuracionOriginal = respaldo.rows[0] || null;
+    respaldoRealizado = true;
 
-    manager = await getManagerAuth();
+    gerente = await autenticarGerente();
+    cliente = await crearClientePrueba();
 
-    client = await createTestClientUser();
-
-    if (client.user?.id) {
-      createdIds.add(client.user.id);
+    if (cliente.user?.id) {
+      usuariosCreados.add(cliente.user.id);
     }
 
-    expect(client.token).toBeTruthy();
+    expect(cliente.token).toBeTruthy();
 
-    receptionist = await createStaff('RECEPTIONIST');
-    trainer = await createStaff('TRAINER');
+    recepcionista = await crearPersonal('RECEPTIONIST');
+    entrenador = await crearPersonal('TRAINER');
 
-    const initial = await saveSettings();
+    const inicial = await guardarConfiguracion();
 
-    expect(initial.status).toBe(200);
+    expect(inicial.status).toBe(200);
 
-    // Clase temporal para comprobar conflictos
-    // de salas y horarios.
-    classId = `CLS-${randomUUID().slice(0, 20)}`;
+    // Clase temporal:
+    // Sala 50, lunes, de 08:00 a 09:00.
+    // Cupo máximo de 15 personas.
+
+    identificadorClase =
+      `CLS-${randomUUID().slice(0, 20)}`;
 
     await pool.query(`
       INSERT INTO classes (
@@ -215,47 +260,51 @@ describe('HU-013 - Configurar parámetros del gimnasio', () => {
         estado
       )
       VALUES (
-        $1, 'Clase HU013', 'basica',
-        $2, 'Sala 50', 1,
-        '08:00:00', '09:00:00',
-        15, 'activa'
+        $1,
+        'Clase HU013',
+        'basica',
+        $2,
+        'Sala 50',
+        1,
+        '08:00:00',
+        '09:00:00',
+        15,
+        'activa'
       )
     `, [
-      classId,
-      trainer.user.id,
+      identificadorClase,
+      entrenador.usuario.id,
     ]);
 
   }, 30000);
+
+  // LIMPIEZA
 
   afterAll(async () => {
 
     try {
 
-      if (classId) {
+      if (identificadorClase) {
         await pool.query(
           'DELETE FROM classes WHERE id = $1',
-          [classId]
+          [identificadorClase]
         );
       }
 
     } finally {
 
       try {
-
-        if (snapshotTaken) {
-          await restoreSettings();
+        if (respaldoRealizado) {
+          await restaurarConfiguracion();
         }
-
       } finally {
 
         try {
-
-          for (const id of createdIds) {
-            await deleteTestUser(id);
+          for (const identificador of usuariosCreados) {
+            await eliminarUsuarioPrueba(identificador);
           }
-
         } finally {
-          await closeDb();
+          await cerrarBaseDatos();
         }
 
       }
@@ -265,337 +314,510 @@ describe('HU-013 - Configurar parámetros del gimnasio', () => {
   }, 30000);
 
   // AUTENTICACIÓN Y PERMISOS
+
   describe('Autenticación y permisos', () => {
 
-    it('Rechaza consultar configuración sin autenticación (401)', async () => {
-
-      const res = await api.get(settingsUrl);
-
-      expect(res.status).toBe(401);
-
+    caso(1, 'Rechaza consultar configuración sin autenticación', async () => {
+      const respuesta = await api.get(rutaConfiguracion);
+      expect(respuesta.status).toBe(401);
     });
 
-    it('Rechaza modificar configuración sin autenticación (401)', async () => {
-
-      const res = await saveSettings({}, {});
-
-      expect(res.status).toBe(401);
-
+    caso(2, 'Rechaza modificar configuración sin autenticación', async () => {
+      const respuesta = await guardarConfiguracion({}, {});
+      expect(respuesta.status).toBe(401);
     });
 
-    it('Rechaza onboarding sin autenticación (401)', async () => {
-
-      const res = await onboarding({}, {});
-
-      expect(res.status).toBe(401);
-
+    caso(3, 'Rechaza configuración inicial sin autenticación', async () => {
+      const respuesta = await configurarPorPrimeraVez({}, {});
+      expect(respuesta.status).toBe(401);
     });
 
-    const headersFor = (role) => ({
-      MANAGER: manager.headers,
-      CLIENT: client.headers,
-      RECEPTIONIST: receptionist.headers,
-      TRAINER: trainer.headers,
-    })[role];
+    for (const [numero, rol] of [
+      [4, 'Gerente'],
+      [5, 'Cliente'],
+      [6, 'Recepcionista'],
+      [7, 'Entrenador'],
+    ]) {
 
-    it.each([
-      'MANAGER',
-      'CLIENT',
-      'RECEPTIONIST',
-      'TRAINER',
-    ])('Permite consultar configuración al rol %s (200)', async (role) => {
+      caso(
+        numero,
+        `Permite consultar configuración al ${rol.toLowerCase()}`,
+        async () => {
 
-      const res = await getSettings(headersFor(role));
+          const respuesta = await consultarConfiguracion(
+            cabecerasRol(rol)
+          );
 
-      expect(res.status).toBe(200);
+          expect(respuesta.status).toBe(200);
 
-      expect(res.body.settings).toEqual(
-        expect.objectContaining(validSettings)
+          expect(respuesta.body.settings)
+            .toMatchObject(configuracionBase);
+
+        }
       );
 
-    });
+    }
 
-    it.each([
-      'CLIENT',
-      'RECEPTIONIST',
-      'TRAINER',
-    ])('Impide modificar configuración al rol %s (403)', async (role) => {
+    for (const [numero, rol] of [
+      [8, 'Cliente'],
+      [9, 'Recepcionista'],
+      [10, 'Entrenador'],
+    ]) {
 
-      const before = await getSettings();
+      caso(
+        numero,
+        `Impide modificar configuración al ${rol.toLowerCase()}`,
+        async () => {
 
-      expect(before.status).toBe(200);
+          const antes = await consultarConfiguracion();
 
-      const res = await saveSettings(
-        { maxCapacity: 100 },
-        headersFor(role)
+          expect(antes.status).toBe(200);
+
+          const respuesta = await guardarConfiguracion(
+            { maxCapacity: 100 },
+            cabecerasRol(rol)
+          );
+
+          expect(respuesta.status).toBe(403);
+
+          const despues = await consultarConfiguracion();
+
+          expect(despues.status).toBe(200);
+
+          expect(despues.body.settings)
+            .toEqual(antes.body.settings);
+
+        }
       );
 
-      expect(res.status).toBe(403);
+    }
 
-      const after = await getSettings();
+    for (const [numero, rol] of [
+      [11, 'Cliente'],
+      [12, 'Recepcionista'],
+      [13, 'Entrenador'],
+    ]) {
 
-      expect(after.status).toBe(200);
-      expect(after.body.settings)
-        .toEqual(before.body.settings);
+      caso(
+        numero,
+        `Impide completar configuración inicial al ${rol.toLowerCase()}`,
+        async () => {
 
-    });
+          const respuesta = await configurarPorPrimeraVez(
+            {},
+            cabecerasRol(rol)
+          );
 
-    it.each([
-      'CLIENT',
-      'RECEPTIONIST',
-      'TRAINER',
-    ])('Impide completar onboarding al rol %s (403)', async (role) => {
+          expect(respuesta.status).toBe(403);
 
-      const res = await onboarding(
-        {},
-        headersFor(role)
+        }
       );
 
-      expect(res.status).toBe(403);
-
-    });
+    }
 
   });
 
   // ACTUALIZACIÓN Y PERSISTENCIA
+
   describe('Actualización y persistencia', () => {
 
-    it('Permite al gerente actualizar los parámetros y conserva los cambios (200)', async () => {
+    caso(14, 'Permite al gerente actualizar los parámetros y conserva los cambios', async () => {
 
-      const changes = {
+      const entrada = {
         maxCapacity: 120,
         totalRooms: 50,
         openingTime: '05:00',
         closingTime: '22:00',
       };
 
-      const res = await saveSettings(changes);
+      const respuesta = await guardarConfiguracion(entrada);
 
-      expect(res.status).toBe(200);
+      expect(respuesta.status).toBe(200);
 
-      expect(res.body.settings)
-        .toMatchObject(changes);
+      expect(respuesta.body.settings)
+        .toMatchObject(entrada);
 
-      const saved = await getSettings();
+      const consulta = await consultarConfiguracion();
 
-      expect(saved.status).toBe(200);
-      expect(saved.body.settings)
-        .toMatchObject(changes);
+      expect(consulta.status).toBe(200);
 
-    });
+      const esperado = {
+        Aforo: 120,
+        Salas: 50,
+        Apertura: '05:00',
+        Cierre: '22:00',
+      };
 
-    it.each([
-      1,
-      5000,
-    ])('Acepta el límite válido de aforo %i (200)', async (maxCapacity) => {
+      const obtenido = presentar(consulta.body.settings);
 
-      const res = await saveSettings({
-        maxCapacity,
-      });
+      mostrar(
+        'HU-013-CP-14',
+        presentar(entrada),
+        esperado,
+        obtenido
+      );
 
-      expect(res.status).toBe(200);
-      expect(res.body.settings.maxCapacity)
-        .toBe(maxCapacity);
+      expect(obtenido).toEqual(esperado);
 
-      const saved = await getSettings();
-
-      expect(saved.status).toBe(200);
-      expect(saved.body.settings.maxCapacity)
-        .toBe(maxCapacity);
+      expect(consulta.body.settings)
+        .toMatchObject(entrada);
 
     });
 
-    it('Acepta el máximo de 50 salas (200)', async () => {
+    for (const [numero, aforo] of [
+      [15, 1],
+      [16, 5000],
+    ]) {
 
-      const res = await saveSettings({
+      caso(
+        numero,
+        `Acepta el límite válido de aforo ${aforo}`,
+        async () => {
+
+          const respuesta = await guardarConfiguracion({
+            maxCapacity: aforo,
+          });
+
+          expect(respuesta.status).toBe(200);
+
+          expect(respuesta.body.settings.maxCapacity)
+            .toBe(aforo);
+
+          const consulta = await consultarConfiguracion();
+
+          expect(consulta.status).toBe(200);
+
+          mostrar(
+            `HU-013-CP-${numero}`,
+            { Aforo: aforo },
+            { Aforo: aforo },
+            { Aforo: consulta.body.settings.maxCapacity }
+          );
+
+          expect(consulta.body.settings.maxCapacity)
+            .toBe(aforo);
+
+        }
+      );
+
+    }
+
+    caso(17, 'Acepta el máximo de 50 salas', async () => {
+
+      const respuesta = await guardarConfiguracion({
         totalRooms: 50,
       });
 
-      expect(res.status).toBe(200);
-      expect(res.body.settings.totalRooms).toBe(50);
+      expect(respuesta.status).toBe(200);
+      expect(respuesta.body.settings.totalRooms).toBe(50);
 
-      const saved = await getSettings();
+      const consulta = await consultarConfiguracion();
 
-      expect(saved.status).toBe(200);
-      expect(saved.body.settings.totalRooms).toBe(50);
+      expect(consulta.status).toBe(200);
+      expect(consulta.body.settings.totalRooms).toBe(50);
 
     });
 
   });
 
   // VALIDACIONES DE PARÁMETROS
+
   describe('Validaciones de parámetros', () => {
 
-    it.each([
+    const casosInvalidos = [
 
-      ['aforo cero', { maxCapacity: 0 }],
-      ['aforo negativo', { maxCapacity: -10 }],
-      ['aforo decimal', { maxCapacity: 10.5 }],
-      ['aforo mayor a 5000', { maxCapacity: 5001 }],
-      ['aforo no numérico', { maxCapacity: 'abc' }],
-      ['aforo ausente', { maxCapacity: undefined }],
+      [18, 'aforo cero', { maxCapacity: 0 }],
 
-      ['cero salas', { totalRooms: 0 }],
-      ['salas negativas', { totalRooms: -1 }],
-      ['salas decimales', { totalRooms: 2.5 }],
-      ['más de 50 salas', { totalRooms: 51 }],
-      ['salas ausentes', { totalRooms: undefined }],
+      [19, 'aforo negativo', { maxCapacity: -10 }],
 
-      ['apertura inválida', { openingTime: '25:00' }],
-      ['cierre inválido', { closingTime: '22:60' }],
-      ['apertura vacía', { openingTime: '' }],
-      ['cierre ausente', { closingTime: undefined }],
+      [20, 'aforo decimal', { maxCapacity: 10.5 }],
 
-      ['horarios iguales', {
+      [21, 'aforo mayor a 5000', { maxCapacity: 5001 }],
+
+      [22, 'aforo no numérico', { maxCapacity: 'abc' }],
+
+      [23, 'aforo ausente', { maxCapacity: undefined }],
+
+      [24, 'cero salas', { totalRooms: 0 }],
+
+      [25, 'salas negativas', { totalRooms: -1 }],
+
+      [26, 'salas decimales', { totalRooms: 2.5 }],
+
+      [27, 'más de 50 salas', { totalRooms: 51 }],
+
+      [28, 'salas ausentes', { totalRooms: undefined }],
+
+      [29, 'apertura inválida', { openingTime: '25:00' }],
+
+      [30, 'cierre inválido', { closingTime: '22:60' }],
+
+      [31, 'apertura vacía', { openingTime: '' }],
+
+      [32, 'cierre ausente', { closingTime: undefined }],
+
+      [33, 'horarios iguales', {
         openingTime: '08:00',
         closingTime: '08:00',
       }],
 
-      ['horarios invertidos', {
+      [34, 'horarios invertidos', {
         openingTime: '18:00',
         closingTime: '08:00',
       }],
 
-    ])('Rechaza %s sin modificar la configuración (400)', async (_name, changes) => {
+    ];
 
-      const before = await getSettings();
+    for (const [
+      numero, nombre, cambios
+    ] of casosInvalidos) {
 
-      expect(before.status).toBe(200);
+      caso(
+        numero,
+        `Rechaza ${nombre} sin modificar la configuración`,
+        async () => {
 
-      const res = await saveSettings(changes);
+          const antes = await consultarConfiguracion();
 
-      expect(res.status).toBe(400);
-      expect(res.body.error).toBeTruthy();
+          expect(antes.status).toBe(200);
 
-      const after = await getSettings();
+          const respuesta = await guardarConfiguracion(cambios);
 
-      expect(after.status).toBe(200);
-      expect(after.body.settings)
-        .toEqual(before.body.settings);
+          const despues = await consultarConfiguracion();
 
-    });
+          expect(despues.status).toBe(200);
+
+          const esperado = {
+            Guardado: false,
+            Configuracion: presentar(antes.body.settings),
+          };
+
+          const obtenido = {
+            Guardado: respuesta.status === 200,
+            Configuracion: presentar(despues.body.settings),
+          };
+
+          mostrar(
+            `HU-013-CP-${numero}`,
+            presentar({
+              ...configuracionBase,
+              ...cambios,
+            }),
+            esperado,
+            obtenido
+          );
+
+          expect(respuesta.status).toBe(400);
+          expect(respuesta.body.error).toBeTruthy();
+
+          expect(obtenido).toEqual(esperado);
+
+          expect(despues.body.settings)
+            .toEqual(antes.body.settings);
+
+        }
+      );
+
+    }
 
   });
 
   // CONFLICTOS CON CLASES ACTIVAS
+
   describe('Conflictos con clases activas', () => {
 
-    it.each([
+    const conflictos = [
 
-      ['reducir salas ocupadas', {
-        totalRooms: 49,
-      }],
+      [
+        35,
+        'reducir salas ocupadas',
+        { totalRooms: 49 },
+      ],
 
-      ['abrir después del inicio de una clase', {
-        openingTime: '08:30',
-      }],
+      [
+        36,
+        'abrir después del inicio de una clase',
+        { openingTime: '08:30' },
+      ],
 
-      ['cerrar antes del fin de una clase', {
-        closingTime: '08:30',
-      }],
+      [
+        37,
+        'cerrar antes del fin de una clase',
+        { closingTime: '08:30' },
+      ],
 
-    ])('Impide %s (409)', async (_name, changes) => {
+    ];
 
-      const before = await getSettings();
+    for (const [
+      numero, nombre, cambios
+    ] of conflictos) {
 
-      expect(before.status).toBe(200);
+      caso(numero, `Impide ${nombre}`, async () => {
 
-      const res = await saveSettings(changes);
+        const antes = await consultarConfiguracion();
 
-      expect(res.status).toBe(409);
-      expect(res.body.error).toMatch(/clase/i);
+        expect(antes.status).toBe(200);
 
-      const after = await getSettings();
+        const respuesta = await guardarConfiguracion(cambios);
 
-      expect(after.status).toBe(200);
-      expect(after.body.settings)
-        .toEqual(before.body.settings);
+        const despues = await consultarConfiguracion();
 
-    });
+        expect(despues.status).toBe(200);
+
+        mostrar(
+          `HU-013-CP-${numero}`,
+          {
+            Clase: 'Clase HU013',
+            Sala: 'Sala 50',
+            Inicio: '08:00',
+            Fin: '09:00',
+            NuevosParametros: presentar({
+              ...configuracionBase,
+              ...cambios,
+            }),
+          },
+          {
+            Guardado: false,
+            ConflictoConClase: true,
+          },
+          {
+            Guardado: respuesta.status === 200,
+            ConflictoConClase:
+              respuesta.status === 409 &&
+              /clase/i.test(respuesta.body.error || ''),
+          }
+        );
+
+        expect(respuesta.status).toBe(409);
+        expect(respuesta.body.error).toMatch(/clase/i);
+
+        expect(despues.body.settings)
+          .toEqual(antes.body.settings);
+
+      });
+
+    }
 
   });
 
   // CONFIGURACIÓN INICIAL
+
   describe('Configuración inicial del gimnasio', () => {
 
-    it('Retorna valores predeterminados antes del onboarding', async () => {
+    caso(38, 'Retorna valores predeterminados antes de la configuración inicial', async () => {
 
       await pool.query(
         "DELETE FROM gym_settings WHERE id = 'default'"
       );
 
-      const res = await getSettings();
+      const respuesta = await consultarConfiguracion();
 
-      expect(res.status).toBe(200);
+      expect(respuesta.status).toBe(200);
 
-      expect(res.body.settings).toMatchObject({
+      const esperado = {
         maxCapacity: 50,
         totalRooms: 5,
         openingTime: '06:00',
         closingTime: '22:00',
         isConfigured: false,
         termsAcceptedAt: null,
-      });
+      };
+
+      mostrar(
+        'HU-013-CP-38',
+        'Gimnasio sin configuración inicial',
+        {
+          ...presentar(esperado),
+          Configurado: false,
+          TerminosAceptados: false,
+        },
+        {
+          ...presentar(respuesta.body.settings),
+          Configurado: respuesta.body.settings.isConfigured,
+          TerminosAceptados:
+            Boolean(respuesta.body.settings.termsAcceptedAt),
+        }
+      );
+
+      expect(respuesta.body.settings).toMatchObject(esperado);
 
     });
 
-    it('Rechaza onboarding sin aceptar términos (400)', async () => {
+    caso(39, 'Rechaza configuración inicial sin aceptar términos', async () => {
 
-      const res = await onboarding({
+      const respuesta = await configurarPorPrimeraVez({
         acceptTerms: false,
       });
 
-      expect(res.status).toBe(400);
-      expect(res.body.error).toBeTruthy();
+      expect(respuesta.status).toBe(400);
+      expect(respuesta.body.error).toBeTruthy();
 
     });
 
-    it('Permite completar onboarding y rechaza repetirlo (200/409)', async () => {
+    caso(40, 'Permite completar configuración inicial y rechaza repetirla', async () => {
 
-      // Establecer la precondición de esta prueba.
       await pool.query(
         "DELETE FROM gym_settings WHERE id = 'default'"
       );
 
-      const res = await onboarding();
+      const respuesta = await configurarPorPrimeraVez();
 
-      expect(res.status).toBe(200);
+      expect(respuesta.status).toBe(200);
 
-      expect(res.body.settings).toMatchObject({
-        ...validSettings,
+      expect(respuesta.body.settings).toMatchObject({
+        ...configuracionBase,
         isConfigured: true,
-        configuredBy: manager.user.id,
+        configuredBy: gerente.user.id,
       });
 
-      expect(res.body.settings.termsAcceptedAt)
+      expect(respuesta.body.settings.termsAcceptedAt)
         .toBeTruthy();
 
-      const saved = await getSettings();
+      const guardado = await consultarConfiguracion();
 
-      expect(saved.status).toBe(200);
-      expect(saved.body.settings.isConfigured)
-        .toBe(true);
+      expect(guardado.status).toBe(200);
+      expect(guardado.body.settings.isConfigured).toBe(true);
 
-      const repeat = await onboarding({
+      const repeticion = await configurarPorPrimeraVez({
         maxCapacity: 150,
       });
 
-      expect(repeat.status).toBe(409);
+      expect(repeticion.status).toBe(409);
 
-      const after = await getSettings();
+      const despues = await consultarConfiguracion();
 
-      expect(after.status).toBe(200);
-      expect(after.body.settings)
-        .toEqual(saved.body.settings);
+      expect(despues.status).toBe(200);
+
+      expect(despues.body.settings)
+        .toEqual(guardado.body.settings);
+
+      mostrar(
+        'HU-013-CP-40',
+        {
+          ...presentar(configuracionBase),
+          AceptarTerminos: true,
+          AforoSegundoIntento: 150,
+        },
+        {
+          Configurado: true,
+          SegundoIntentoPermitido: false,
+          AforoFinal: 80,
+        },
+        {
+          Configurado: despues.body.settings.isConfigured,
+          SegundoIntentoPermitido: repeticion.status === 200,
+          AforoFinal: despues.body.settings.maxCapacity,
+        }
+      );
 
     });
 
-    it('Rechaza horarios de atención menores a 4 horas (400)', async () => {
+    it('HU-013-CP-41: Rechaza horarios de atención menores a 4 horas', async () => {
       const shortRes = await api
-        .put('/api/settings')
-        .set(manager.headers)
-        .send({
-          ...validSettings,
+  .put('/api/settings')
+  .set(gerente.headers)
+  .send({
+    ...configuracionBase,
           openingTime: '10:00',
           closingTime: '10:01',
         });
@@ -604,9 +826,9 @@ describe('HU-013 - Configurar parámetros del gimnasio', () => {
 
       const underFourRes = await api
         .put('/api/settings')
-        .set(manager.headers)
+        .set(gerente.headers)
         .send({
-          ...validSettings,
+          ...configuracionBase,
           openingTime: '10:00',
           closingTime: '13:59',
         });
