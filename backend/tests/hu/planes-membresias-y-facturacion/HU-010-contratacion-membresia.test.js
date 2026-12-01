@@ -294,4 +294,59 @@ describe('HU-010 - Contratación de membresía (CP-01 a CP-10)', () => {
       .send({ client_id: client.user.id, plan_id: 'PLN-TEST' });
     expect(managerCash.status).toBe(403);
   });
+
+  it('CP-11: Rechaza emitir Factura con RUC inválido o sin Razón Social (400)', async () => {
+    const plan = await createPlan({ price: 90, duration_days: 30 });
+
+    const badRuc = await api
+      .post('/api/payments/charge')
+      .set(client.headers)
+      .send({
+        plan_id: plan.id,
+        token_id: `mock_token_${Date.now()}`,
+        billing_details: {
+          tipo_doc: '01',
+          num_doc: '12345',
+          rzn_social: 'EMPRESA DEMO',
+        },
+      });
+    expect(badRuc.status).toBe(400);
+
+    const noName = await api
+      .post('/api/payments/cash-charge')
+      .set(receptionist.headers)
+      .send({
+        client_id: client.user.id,
+        plan_id: plan.id,
+        billing_details: {
+          tipo_doc: '01',
+          num_doc: '20552103816',
+          rzn_social: '',
+        },
+      });
+    expect(noName.status).toBe(400);
+  });
+
+  it('CP-12: Cobro en efectivo a nombre de tercero con Carné de Extranjería registra código SUNAT 4 (201)', async () => {
+    const plan = await createPlan({ price: 90, duration_days: 30 });
+
+    const res = await api
+      .post('/api/payments/cash-charge')
+      .set(receptionist.headers)
+      .send({
+        client_id: client.user.id,
+        plan_id: plan.id,
+        billing_details: {
+          tipo_doc: '03',
+          client_tipo_documento: 'carnet_extranjeria',
+          num_doc: '001234567',
+          rzn_social: 'PAGADOR EXTRANJERO',
+        },
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.invoice.tipo_doc).toBe('03');
+    expect(res.body.invoice.client_tipo_doc).toBe('4');
+    expect(res.body.invoice.client_num_doc).toBe('001234567');
+  });
 });

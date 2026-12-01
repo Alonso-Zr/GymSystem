@@ -5,6 +5,7 @@ import { newId } from '../../../src/lib/id.js';
 import {
   api,
   closeDb,
+  createTestClientUser,
   deleteTestUser,
   getManagerAuth,
 } from '../../helpers.js';
@@ -611,5 +612,31 @@ describe('HU-015 - Gestionar registro facial de clientes (CP-01 a CP-08)', () =>
     expect(Array.isArray(listRes.body)).toBe(true);
     expect(listRes.body.some((u) => u.id === registeredClient.id)).toBe(true);
     expect(listRes.body.some((u) => u.id === pendingClient.id)).toBe(false);
+  });
+
+  it('CP-09: Los listados de registro y actualización facial excluyen clientes sin membresía activa', async () => {
+    const receptionist = await getReceptionistAuth((u) => createdUsers.push(u));
+    const noMemClient = await createTestClientUser();
+    createdUsers.push(noMemClient.user);
+
+    const pendingRes = await api
+      .get('/api/users/pending-face')
+      .set(receptionist.headers);
+    expect(pendingRes.status).toBe(200);
+    expect(pendingRes.body.some((u) => u.id === noMemClient.user.id)).toBe(false);
+
+    await api
+      .post('/api/access/register-face')
+      .set(receptionist.headers)
+      .send({
+        userId: noMemClient.user.id,
+        embedding: makeNormalizedEmbedding(909),
+      });
+
+    const regRes = await api
+      .get('/api/users/registered-face')
+      .set(receptionist.headers);
+    expect(regRes.status).toBe(200);
+    expect(regRes.body.some((u) => u.id === noMemClient.user.id)).toBe(false);
   });
 });

@@ -106,31 +106,16 @@ export const forgotPassword = async (req, res) => {
   const frontendUrl = req.headers.origin || process.env.FRONTEND_URL || 'http://localhost:5173';
   const redirectTo = `${frontendUrl.replace(/\/$/, '')}/reset-password`;
 
-  let actionLink = null;
-
   const { error: sendError } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
     redirectTo,
   });
 
   if (sendError) {
-    console.warn('Supabase resetPasswordForEmail falló (generando enlace admin como respaldo):', sendError.message);
-    const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
-      type: 'recovery',
-      email: cleanEmail,
-      options: { redirectTo },
-    });
-
-    if (linkError) {
-      console.error('Error al generar enlace de recuperación:', linkError);
-      return res.status(500).json({ error: 'No se pudo generar el enlace de recuperación' });
-    }
-
-    actionLink = linkData?.properties?.action_link;
+    console.warn('Supabase resetPasswordForEmail falló:', sendError.message);
   }
 
   return res.json({
     message: 'Si el correo electrónico está registrado, recibirás un enlace para restablecer tu contraseña.',
-    ...(actionLink ? { action_link: actionLink } : {}),
   });
 };
 

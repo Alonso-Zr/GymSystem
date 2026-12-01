@@ -1,14 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pool } from '../../../src/db/index.js';
 import { getGymSettings } from '../../../src/db/settings.js';
-import { api, closeDb, getManagerAuth } from '../../helpers.js';
 import {
-  CLASSES_URL, classData, cleanup, createClass, createClient, createStaff, newTracker,
-} from './fixtures.js';
+  CLASSES_URL, api, classData, cleanup, closeDb, createClass, createClient, createStaff, getManagerAuth, newTracker,
+} from '../../helpers.js';
 
-// HU-019 - Como gerente quiero administrar el catálogo de clases y programar sesiones con
-// entrenador, sala, horario y cupo para organizar las actividades del gimnasio.
-// Franja usada por este archivo: sábados (dia_semana 6), Sala 4 y Sala 5, de 07:00 a 13:00.
 describe('HU-019 - Gestión de clases grupales', () => {
   const tracker = newTracker();
   let manager;
@@ -203,6 +199,32 @@ describe('HU-019 - Gestión de clases grupales', () => {
       expect(on.status).toBe(409);
     });
 
+    it('CP-13b: No se puede desactivar una clase con clientes inscritos; al quedar sin inscritos sí permite desactivarla', async () => {
+      const targetRes = await createClass(tracker, otherTrainer.user.id, {
+        sala: 'Sala 4', hora_inicio: '13:00', hora_fin: '14:00', cupo_maximo: 10,
+      });
+      expect(targetRes.status).toBe(201);
+      const targetId = targetRes.body.class.id;
+
+      const enroll = await api.post(`${CLASSES_URL}/${targetId}/enroll`).set(client.headers).send({});
+      expect(enroll.status).toBe(201);
+
+      const failRes = await put(targetId, classData(otherTrainer.user.id, {
+        sala: 'Sala 4', hora_inicio: '13:00', hora_fin: '14:00', cupo_maximo: 10, estado: 'inactiva',
+      }));
+      expect(failRes.status).toBe(409);
+      expect(failRes.body.error).toMatch(/participantes inscritos/i);
+
+      const unenroll = await api.delete(`${CLASSES_URL}/${targetId}/enroll`).set(client.headers);
+      expect(unenroll.status).toBe(200);
+
+      const okRes = await put(targetId, classData(otherTrainer.user.id, {
+        sala: 'Sala 4', hora_inicio: '13:00', hora_fin: '14:00', cupo_maximo: 10, estado: 'inactiva',
+      }));
+      expect(okRes.status).toBe(200);
+      expect(okRes.body.class.estado).toBe('inactiva');
+    });
+
     it('CP-14: No se elimina una clase con inscritos en sesiones próximas', async () => {
       const target = await createClass(tracker, trainer.user.id, { sala: 'Sala 4', hora_inicio: '10:00', hora_fin: '11:00' });
       expect(target.status).toBe(201);
@@ -285,8 +307,68 @@ describe('HU-019 - Gestión de clases grupales', () => {
     });
   });
 
-  // Defectos encontrados: se registran en "Casos de prueba no implementados" hasta que se corrijan.
-  it.todo('CP-20 (pendiente): PATCH /api/classes/:id con un solo campo (p. ej. cupo_maximo) debería actualizarse; hoy exige el cuerpo completo y responde 400');
-  it.todo('CP-21 (pendiente): Reducir el cupo por debajo de los inscritos de la próxima sesión debería rechazarse; hoy se guarda');
-  it.todo('CP-22 (pendiente): Los mensajes de validación de sala y campos obligatorios deberían estar en español; con Zod 4 se ignora errorMap/required_error y sale "Invalid option..."');
+  it('CP-20: PATCH /api/classes/:id permite actualizar un solo campo (p. ej. cupo_maximo)', async () => {
+    const created = await createClass(tracker, trainer.user.id, {
+      nombre_clase: 'Clase Patch Parcial',
+      sala: 'Sala 4',
+      hora_inicio: '15:00',
+      hora_fin: '16:00',
+      cupo_maximo: 10,
+    });
+    expect(created.status).toBe(201);
+
+    const res = await api
+      .patch(`${CLASSES_URL}/${created.body.class.id}`)
+      .set(manager.headers)
+      .send({ cupo_maximo: 15 });
+
+    expect(res.status).toBe(200);
+    expect(res.body.class.cupo_maximo).toBe(15);
+    expect(res.body.class.nombre_clase).toBe('Clase Patch Parcial');
+  });
+
+  it('CP-21: Reducir el cupo por debajo de los inscritos de la próxima sesión se rechaza', async () => {
+    const created = await createClass(tracker, trainer.user.id, {
+      nombre_clase: 'Clase Cupo Minimo',
+      sala: 'Sala 4',
+      hora_inicio: '16:00',
+      hora_fin: '17:00',
+      cupo_maximo: 5,
+    });
+    expect(created.status).toBe(201);
+    const cls = created.body.class;
+
+    await pool.query(
+      'INSERT INTO class_enrollments (id, class_id, client_id, fecha_sesion) VALUES ($1, $2, $3, $4::date)',
+      [`ENR-t1-${Date.now()}`, cls.id, client.user.id, cls.proxima_fecha]
+    );
+    await pool.query(
+      'INSERT INTO class_enrollments (id, class_id, client_id, fecha_sesion) VALUES ($1, $2, $3, $4::date)',
+      [`ENR-t2-${Date.now()}`, cls.id, receptionist.user.id, cls.proxima_fecha]
+    );
+
+    const res = await api
+      .patch(`${CLASSES_URL}/${cls.id}`)
+      .set(manager.headers)
+      .send({ cupo_maximo: 1 });
+
+    expect(res.status).toBe(409);
+    expect(res.body.error).toMatch(/cupo máximo/i);
+  });
+
+  it('CP-22: Los mensajes de validación de sala y campos obligatorios están en español', async () => {
+    const badRoom = await createClass(tracker, trainer.user.id, {
+      sala: 'Sala 99',
+      hora_inicio: '17:00',
+      hora_fin: '18:00',
+    });
+    expect(badRoom.status).toBe(400);
+    expect(badRoom.body.error).toMatch(/la sala debe ser entre sala 1 y sala 5/i);
+
+    const sinEntrenador = classData(trainer.user.id);
+    delete sinEntrenador.entrenador_id;
+    const noTrainer = await api.post(CLASSES_URL).set(manager.headers).send(sinEntrenador);
+    expect(noTrainer.status).toBe(400);
+    expect(noTrainer.body.error).toMatch(/entrenador es obligatorio/i);
+  });
 });

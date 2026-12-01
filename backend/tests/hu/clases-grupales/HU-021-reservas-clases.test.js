@@ -1,14 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { pool } from '../../../src/db/index.js';
 import { newId } from '../../../src/lib/id.js';
-import { api, closeDb, createTestClientUser, getManagerAuth } from '../../helpers.js';
 import {
-  CLASSES_URL, addDays, classData, cleanup, createClass, createClient, createStaff, newTracker,
-} from './fixtures.js';
+  CLASSES_URL, addDays, api, classData, cleanup, closeDb, createClass, createClient, createStaff, createTestClientUser, ensurePlan, getManagerAuth, newTracker,
+} from '../../helpers.js';
 
-// HU-021 - Como cliente quiero inscribirme en una clase disponible o cancelar mi reserva para
-// gestionar mi participación y liberar el cupo si no asistiré.
-// Franja usada por este archivo: domingos (dia_semana 0), Sala 5, de 08:00 a 13:00.
 describe('HU-021 - Gestión de reservas de clases', () => {
   const tracker = newTracker();
   let manager;
@@ -27,7 +23,26 @@ describe('HU-021 - Gestión de reservas de clases', () => {
     return rows[0].total;
   };
   const newClass = async (changes) => {
-    const res = await createClass(tracker, trainer.user.id, { dia_semana: 0, sala: 'Sala 5', ...changes });
+    const base = { dia_semana: 0, sala: 'Sala 5', hora_inicio: '08:00', hora_fin: '09:00', ...changes };
+    let res = await createClass(tracker, trainer.user.id, base);
+    if (res.status === 409) {
+      for (const sala of ['Sala 5', 'Sala 4', 'Sala 3', 'Sala 2', 'Sala 1']) {
+        for (let dia = 0; dia < 7; dia += 1) {
+          for (let h = 7; h <= 20; h += 1) {
+            res = await createClass(tracker, trainer.user.id, {
+              ...base,
+              sala,
+              dia_semana: dia,
+              hora_inicio: `${String(h).padStart(2, '0')}:00`,
+              hora_fin: `${String(h + 1).padStart(2, '0')}:00`,
+            });
+            if (res.status !== 409) break;
+          }
+          if (res.status !== 409) break;
+        }
+        if (res.status !== 409) break;
+      }
+    }
     expect(res.status).toBe(201);
     return res.body.class;
   };
@@ -84,13 +99,14 @@ describe('HU-021 - Gestión de reservas de clases', () => {
     const vencida = await createTestClientUser();
     tracker.users.add(vencida.user.id);
     const memId = newId('MEM');
+    const planId = await ensurePlan(tracker, 'todas');
     tracker.memberships.add(memId);
     await pool.query(
       `INSERT INTO memberships (id, user_id, plan_id, status, start_date, end_date)
-       VALUES ($1, $2, (SELECT id FROM plans WHERE nivel_clases = 'todas' LIMIT 1), 'ACTIVE',
+       VALUES ($1, $2, $3, 'ACTIVE',
                (now() AT TIME ZONE 'America/Lima')::date - INTERVAL '31 days',
                (now() AT TIME ZONE 'America/Lima')::date - INTERVAL '1 day')`,
-      [memId, vencida.user.id]
+      [memId, vencida.user.id, planId]
     );
     expect((await enroll(classId, vencida.headers)).status).toBe(403);
   });
@@ -143,7 +159,12 @@ describe('HU-021 - Gestión de reservas de clases', () => {
   it('CP-08: No se puede reservar una clase desactivada', async () => {
     const cls = await newClass({ nombre_clase: 'Pausada', hora_inicio: '12:00', hora_fin: '13:00' });
     const off = await api.put(`${CLASSES_URL}/${cls.id}`).set(manager.headers).send(classData(trainer.user.id, {
-      nombre_clase: 'Pausada', dia_semana: 0, sala: 'Sala 5', hora_inicio: '12:00', hora_fin: '13:00', estado: 'inactiva',
+      nombre_clase: 'Pausada',
+      dia_semana: cls.dia_semana,
+      sala: cls.sala,
+      hora_inicio: cls.hora_inicio.slice(0, 5),
+      hora_fin: cls.hora_fin.slice(0, 5),
+      estado: 'inactiva',
     }));
     expect(off.status).toBe(200);
 
@@ -222,6 +243,12 @@ describe('HU-021 - Gestión de reservas de clases', () => {
     }
   });
 
-  // Defecto encontrado: se registra en "Casos de prueba no implementados" hasta que se corrija.
-  it.todo('CP-15 (pendiente): fecha_sesion con formato inválido (p. ej. "abc") debería responder 400; hoy el cast ::date de PostgreSQL falla y responde 500');
+  it('CP-15: fecha_sesion con formato inválido responde 400 y no 500', async () => {
+    const client = await createClient(tracker);
+    for (const badDate of ['abc', '2026-02-30']) {
+      const res = await enroll(classId, client.headers, { fecha_sesion: badDate });
+      expect(res.status, badDate).toBe(400);
+      expect(res.body.error).toMatch(/fecha_sesion/i);
+    }
+  });
 });

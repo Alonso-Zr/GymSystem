@@ -2,20 +2,15 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { api, closeDb, createTestClientUser, getManagerAuth } from '../../helpers.js';
 import {
-  CLASSES_URL, classData, cleanup, createClass, createClient, createStaff, newTracker,
-} from './fixtures.js';
+  CLASSES_URL, api, classData, cleanup, closeDb, createClass, createClient, createStaff, createTestClientUser, getManagerAuth, newTracker,
+} from '../../helpers.js';
 
 const FRONTEND_SRC = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../../frontend/src');
 const readFrontend = (relativePath) => readFileSync(resolve(FRONTEND_SRC, relativePath), 'utf8');
 
-// Orden de la cartelera: lunes (1) a domingo (0 → 7) y, dentro del día, por hora de inicio.
 const sortKey = (c) => `${c.dia_semana === 0 ? 7 : c.dia_semana}-${c.hora_inicio}`;
 
-// HU-020 - Como cliente quiero ver la cartelera de clases con sus horarios, entrenadores y
-// cupos disponibles para elegir en cuál participar.
-// Franja usada por este archivo: domingos (dia_semana 0), Sala 4, de 12:00 a 15:00.
 describe('HU-020 - Consultar clases disponibles', () => {
   const tracker = newTracker();
   let manager;

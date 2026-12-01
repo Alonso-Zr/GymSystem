@@ -2,17 +2,13 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { api, closeDb, getManagerAuth } from '../../helpers.js';
 import {
-  CLASSES_URL, addDays, cleanup, createClass, createClient, createStaff, newTracker,
-} from './fixtures.js';
+  CLASSES_URL, addDays, api, cleanup, closeDb, createClass, createClient, createStaff, getManagerAuth, newTracker,
+} from '../../helpers.js';
 
 const FRONTEND_SRC = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../../frontend/src');
 const readFrontend = (relativePath) => readFileSync(resolve(FRONTEND_SRC, relativePath), 'utf8');
 
-// HU-023 - Como entrenador quiero visualizar mi cronograma de clases asignadas y la lista de
-// clientes inscritos para preparar mis sesiones.
-// Franja usada por este archivo: sábados (dia_semana 6), Sala 3, de 18:00 a 21:00.
 describe('HU-023 - Consultar clases asignadas e inscritos', () => {
   const tracker = newTracker();
   let manager;
@@ -149,6 +145,11 @@ describe('HU-023 - Consultar clases asignadas e inscritos', () => {
     expect(page).toMatch(/isMyAssignedClass \? \([\s\S]*?Ver participantes[\s\S]*?Solo lectura/);
   });
 
-  // Defecto encontrado: se registra en "Casos de prueba no implementados" hasta que se corrija.
-  it.todo('CP-12 (pendiente): ?fecha_sesion con formato inválido debería responder 400; hoy responde 500');
+  it('CP-12: ?fecha_sesion con formato inválido responde 400 y no 500', async () => {
+    for (const badDate of ['abc', '2026-02-30']) {
+      const res = await enrollments(ownClassId, trainer.headers, badDate);
+      expect(res.status, badDate).toBe(400);
+      expect(res.body.error).toMatch(/fecha_sesion/i);
+    }
+  });
 });
