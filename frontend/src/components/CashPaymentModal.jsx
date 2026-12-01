@@ -11,6 +11,7 @@ import {
 import { toast } from 'sonner';
 import { usersApi } from '../api/usersApi';
 import { paymentsApi } from '../api/paymentsApi';
+import { sanitizeDocumentNumber, sanitizeRuc, validateDocumentNumber, validateRuc } from '../utils/validators';
 import '../styles/billingModal.css';
 
 export default function CashPaymentModal({
@@ -28,7 +29,12 @@ export default function CashPaymentModal({
   const [clientSearchQuery, setClientSearchQuery] = useState('');
 
   const [selectedPlanId, setSelectedPlanId] = useState('');
+  const [receiptType, setReceiptType] = useState('03');
+  const [ruc, setRuc] = useState('');
+  const [razonSocial, setRazonSocial] = useState('');
+  const [address, setAddress] = useState('');
   const [isThirdParty, setIsThirdParty] = useState(false);
+  const [thirdPartyDocType, setThirdPartyDocType] = useState('dni');
   const [thirdPartyDoc, setThirdPartyDoc] = useState('');
   const [thirdPartyName, setThirdPartyName] = useState('');
 
@@ -164,9 +170,26 @@ export default function CashPaymentModal({
 
     // Configuración de datos del comprobante electrónico
     let billingDetails;
-    if (isThirdParty) {
-      if (!thirdPartyDoc.trim()) {
-        setErrorMsg('Ingresa el DNI o documento del pagador / familiar.');
+    if (receiptType === '01') {
+      const rucError = validateRuc(ruc);
+      if (rucError) {
+        setErrorMsg(rucError);
+        return;
+      }
+      if (razonSocial.trim().length < 2) {
+        setErrorMsg('Ingresa la Razón Social para emitir Factura.');
+        return;
+      }
+      billingDetails = {
+        tipo_doc: '01',
+        num_doc: ruc.trim(),
+        rzn_social: razonSocial.trim(),
+        address: address.trim(),
+      };
+    } else if (isThirdParty) {
+      const docError = validateDocumentNumber(thirdPartyDocType, thirdPartyDoc);
+      if (docError) {
+        setErrorMsg(docError);
         return;
       }
       if (!thirdPartyName.trim()) {
@@ -175,6 +198,7 @@ export default function CashPaymentModal({
       }
       billingDetails = {
         tipo_doc: '03',
+        client_tipo_documento: thirdPartyDocType,
         num_doc: thirdPartyDoc.trim(),
         rzn_social: thirdPartyName.trim(),
       };
@@ -204,7 +228,12 @@ export default function CashPaymentModal({
       if (inline) {
         setSelectedClientId('');
         setClientSearchQuery('');
+        setReceiptType('03');
+        setRuc('');
+        setRazonSocial('');
+        setAddress('');
         setIsThirdParty(false);
+        setThirdPartyDocType('dni');
         setThirdPartyDoc('');
         setThirdPartyName('');
         setErrorMsg('');
@@ -436,74 +465,189 @@ export default function CashPaymentModal({
               </div>
             )}
 
-            {/* Comprobante Electrónico SUNAT - Boleta de Venta */}
-            <div className="pos-boleta-banner">
-              <div className="pos-boleta-banner-left">
-                <FileText size={18} style={{ flexShrink: 0 }} />
-                <div>
-                  <div style={{ fontWeight: 600 }}>Boleta de Venta Electrónica (B001)</div>
-                  <div style={{ fontSize: '0.75rem', fontWeight: 400, opacity: 0.85, marginTop: '1px' }}>
-                    {selectedClient ? (
-                      isThirdParty ? (
-                        <>Emitida a nombre del pagador / familiar indicado</>
-                      ) : (
-                        <>
-                          A nombre de: <strong>{selectedClient.first_name} {selectedClient.last_name}</strong> (DNI: {selectedClient.numero_documento || selectedClient.dni || 'Sin Doc'})
-                        </>
-                      )
-                    ) : (
-                      <>Se emitirá con los datos del cliente seleccionado</>
-                    )}
+            {/* Selector de Tipo de Comprobante SUNAT */}
+            <div className="billing-field-group">
+              <label>Comprobante Electrónico SUNAT</label>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => {
+                    setReceiptType('03');
+                    setErrorMsg('');
+                  }}
+                  style={{
+                    padding: '9px 12px',
+                    borderRadius: '8px',
+                    border: receiptType === '03' ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                    backgroundColor: receiptType === '03' ? '#eff6ff' : '#ffffff',
+                    color: receiptType === '03' ? '#1d4ed8' : '#334155',
+                    fontWeight: 600,
+                    fontSize: '0.85rem',
+                    cursor: submitting ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  Boleta de Venta
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => {
+                    setReceiptType('01');
+                    setIsThirdParty(false);
+                    setErrorMsg('');
+                  }}
+                  style={{
+                    padding: '9px 12px',
+                    borderRadius: '8px',
+                    border: receiptType === '01' ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                    backgroundColor: receiptType === '01' ? '#eff6ff' : '#ffffff',
+                    color: receiptType === '01' ? '#1d4ed8' : '#334155',
+                    fontWeight: 600,
+                    fontSize: '0.85rem',
+                    cursor: submitting ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  Factura Electrónica
+                </button>
+              </div>
+            </div>
+
+            {receiptType === '01' ? (
+              <div className="pos-thirdparty-box">
+                <div className="pos-thirdparty-hint">
+                  La membresía se asignará al cliente seleccionado, y la Factura Electrónica (con IGV 18% desglosado) se emitirá al RUC indicado:
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.6fr', gap: '10px' }}>
+                  <div className="billing-field-group">
+                    <label>RUC (11 dígitos) *</label>
+                    <input
+                      type="text"
+                      value={ruc}
+                      onChange={(e) => setRuc(sanitizeRuc(e.target.value))}
+                      maxLength={11}
+                      placeholder="20601234565"
+                      disabled={submitting}
+                      required
+                    />
                   </div>
+                  <div className="billing-field-group">
+                    <label>Razón Social *</label>
+                    <input
+                      type="text"
+                      value={razonSocial}
+                      onChange={(e) => setRazonSocial(e.target.value)}
+                      placeholder="Ej. EMPRESA DEMO S.A.C."
+                      disabled={submitting}
+                      required
+                    />
+                  </div>
+                </div>
+                <div className="billing-field-group" style={{ marginTop: '8px' }}>
+                  <label>Dirección Fiscal (Opcional)</label>
+                  <input
+                    type="text"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    placeholder="Av. Principal 123, Lima"
+                    disabled={submitting}
+                  />
                 </div>
               </div>
-              <span className="pos-sunat-badge" style={{ flexShrink: 0 }}>SUNAT UBL 2.1</span>
-            </div>
-
-            {/* Opción para emitir a nombre de otra persona (Familiar / Acompañante) */}
-            <div>
-              <label className="pos-thirdparty-toggle">
-                <input
-                  type="checkbox"
-                  checked={isThirdParty}
-                  onChange={(e) => setIsThirdParty(e.target.checked)}
-                  disabled={submitting || !selectedClientId}
-                />
-                <span>Emitir comprobante a nombre de otra persona (familiar / acompañante)</span>
-              </label>
-
-              {isThirdParty && (
-                <div className="pos-thirdparty-box">
-                  <div className="pos-thirdparty-hint">
-                    La membresía y el acceso biométrico/QR se asignarán al cliente seleccionado, pero la Boleta de Venta electrónica saldrá con los datos de la persona que realiza el pago:
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '10px' }}>
-                    <div className="billing-field-group">
-                      <label>DNI / Doc. Pagador *</label>
-                      <input
-                        type="text"
-                        value={thirdPartyDoc}
-                        onChange={(e) => setThirdPartyDoc(e.target.value)}
-                        placeholder="72345678"
-                        disabled={submitting}
-                        required
-                      />
-                    </div>
-                    <div className="billing-field-group">
-                      <label>Nombres y Apellidos Pagador *</label>
-                      <input
-                        type="text"
-                        value={thirdPartyName}
-                        onChange={(e) => setThirdPartyName(e.target.value)}
-                        placeholder="Ej. Juan Pérez (Padre)"
-                        disabled={submitting}
-                        required
-                      />
+            ) : (
+              <>
+                {/* Comprobante Electrónico SUNAT - Boleta de Venta */}
+                <div className="pos-boleta-banner">
+                  <div className="pos-boleta-banner-left">
+                    <FileText size={18} style={{ flexShrink: 0 }} />
+                    <div>
+                      <div style={{ fontWeight: 600 }}>Boleta de Venta Electrónica (B001)</div>
+                      <div style={{ fontSize: '0.75rem', fontWeight: 400, opacity: 0.85, marginTop: '1px' }}>
+                        {selectedClient ? (
+                          isThirdParty ? (
+                            <>Emitida a nombre del pagador / familiar indicado</>
+                          ) : (
+                            <>
+                              A nombre de: <strong>{selectedClient.first_name} {selectedClient.last_name}</strong> ({selectedClient.tipo_documento === 'carnet_extranjeria' ? 'C.E.' : selectedClient.tipo_documento === 'pasaporte' ? 'Pasaporte' : 'DNI'}: {selectedClient.numero_documento || selectedClient.dni || 'Sin Doc'})
+                            </>
+                          )
+                        ) : (
+                          <>Se emitirá con los datos del cliente seleccionado</>
+                        )}
+                      </div>
                     </div>
                   </div>
+                  <span className="pos-sunat-badge" style={{ flexShrink: 0 }}>SUNAT UBL 2.1</span>
                 </div>
-              )}
-            </div>
+
+                {/* Opción para emitir a nombre de otra persona (Familiar / Acompañante) */}
+                <div>
+                  <label className="pos-thirdparty-toggle">
+                    <input
+                      type="checkbox"
+                      checked={isThirdParty}
+                      onChange={(e) => setIsThirdParty(e.target.checked)}
+                      disabled={submitting || !selectedClientId}
+                    />
+                    <span>Emitir comprobante a nombre de otra persona (familiar / acompañante)</span>
+                  </label>
+
+                  {isThirdParty && (
+                    <div className="pos-thirdparty-box">
+                      <div className="pos-thirdparty-hint">
+                        La membresía y el acceso biométrico/QR se asignarán al cliente seleccionado, pero la Boleta de Venta electrónica saldrá con los datos de la persona que realiza el pago:
+                      </div>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1.6fr', gap: '10px' }}>
+                        <div className="billing-field-group">
+                          <label>Tipo Doc. *</label>
+                          <select
+                            value={thirdPartyDocType}
+                            onChange={(e) => {
+                              setThirdPartyDocType(e.target.value);
+                              setThirdPartyDoc('');
+                            }}
+                            disabled={submitting}
+                          >
+                            <option value="dni">DNI</option>
+                            <option value="carnet_extranjeria">C.E.</option>
+                            <option value="pasaporte">Pasaporte</option>
+                          </select>
+                        </div>
+                        <div className="billing-field-group">
+                          <label>N° Doc. Pagador *</label>
+                          <input
+                            type="text"
+                            value={thirdPartyDoc}
+                            onChange={(e) => setThirdPartyDoc(sanitizeDocumentNumber(thirdPartyDocType, e.target.value))}
+                            maxLength={thirdPartyDocType === 'dni' ? 8 : 12}
+                            placeholder={
+                              thirdPartyDocType === 'dni'
+                                ? '72345678'
+                                : thirdPartyDocType === 'carnet_extranjeria'
+                                  ? '9 a 12 dígitos'
+                                  : '6 a 12 caracteres'
+                            }
+                            disabled={submitting}
+                            required
+                          />
+                        </div>
+                        <div className="billing-field-group">
+                          <label>Nombres y Apellidos Pagador *</label>
+                          <input
+                            type="text"
+                            value={thirdPartyName}
+                            onChange={(e) => setThirdPartyName(e.target.value)}
+                            placeholder="Ej. Juan Pérez (Padre)"
+                            disabled={submitting}
+                            required
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
           </div>
 
           <div className="billing-modal-footer">

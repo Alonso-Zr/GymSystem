@@ -10,6 +10,7 @@ import DashboardLayout from '../../components/layout/DashboardLayout';
 import Loader from '../../components/common/Loader';
 import PaymentSuccessModal from '../../components/PaymentSuccessModal';
 import { useAuth } from '../../context/AuthContext';
+import { sanitizeRuc, validateRuc } from '../../utils/validators';
 import '../../styles/memberships.css';
 import '../../styles/users.css';
 import '../../styles/billingModal.css';
@@ -35,6 +36,12 @@ export default function Membresias() {
   const [cancellingId, setCancellingId] = useState(null);
   const [cancelTarget, setCancelTarget] = useState(null);
   const [enrollingPlanId, setEnrollingPlanId] = useState(null);
+  const [billingPlan, setBillingPlan] = useState(null);
+  const [billingDocType, setBillingDocType] = useState('03');
+  const [billingRuc, setBillingRuc] = useState('');
+  const [billingRznSocial, setBillingRznSocial] = useState('');
+  const [billingAddress, setBillingAddress] = useState('');
+  const [billingError, setBillingError] = useState('');
 
   const pollingIntervalRef = useRef(null);
 
@@ -175,7 +182,51 @@ export default function Membresias() {
     }
   };
 
-  const handleEnroll = async (plan) => {
+  const handleOpenBillingModal = (plan) => {
+    setBillingPlan(plan);
+    setBillingDocType('03');
+    setBillingRuc('');
+    setBillingRznSocial('');
+    setBillingAddress('');
+    setBillingError('');
+  };
+
+  const handleConfirmBillingAndPay = async (e) => {
+    e.preventDefault();
+    if (!billingPlan) return;
+    setBillingError('');
+
+    let billingDetails;
+    if (billingDocType === '01') {
+      const rucErr = validateRuc(billingRuc);
+      if (rucErr) {
+        setBillingError(rucErr);
+        return;
+      }
+      if (billingRznSocial.trim().length < 2) {
+        setBillingError('Ingresa la Razón Social para emitir Factura.');
+        return;
+      }
+      billingDetails = {
+        tipo_doc: '01',
+        num_doc: billingRuc.trim(),
+        rzn_social: billingRznSocial.trim(),
+        address: billingAddress.trim(),
+      };
+    } else {
+      billingDetails = {
+        tipo_doc: '03',
+        num_doc: user?.numero_documento || user?.dni || '00000000',
+        rzn_social: `${user?.first_name || ''} ${user?.last_name || ''}`.trim() || 'CLIENTE GYMSTARK',
+      };
+    }
+
+    const planToEnroll = billingPlan;
+    setBillingPlan(null);
+    await handleEnroll(planToEnroll, billingDetails);
+  };
+
+  const handleEnroll = async (plan, billingDetails = null) => {
     setEnrollingPlanId(plan.id);
     try {
       const res = await membershipsApi.enroll({ plan_id: plan.id });
@@ -237,6 +288,7 @@ export default function Membresias() {
                 plan_id: plan.id,
                 token_id: token.id,
                 order_id: res.order_id,
+                ...(billingDetails ? { billing_details: billingDetails } : {}),
               });
               toast.dismiss(loadingToast);
               toast.success(`¡Pago completado! Te has suscrito exitosamente al ${plan.name}.`);
@@ -572,7 +624,13 @@ export default function Membresias() {
                                     <polyline points="7 10 12 15 17 10"></polyline>
                                     <line x1="12" y1="15" x2="12" y2="3"></line>
                                   </svg>
-                                  <span>{isDownloading ? 'Descargando...' : 'Descargar Boleta'}</span>
+                                  <span>
+                                    {isDownloading
+                                      ? 'Descargando...'
+                                      : matchingInvoice.tipo_doc === '01'
+                                        ? 'Descargar Factura'
+                                        : 'Descargar Boleta'}
+                                  </span>
                                 </button>
                               ) : (
                                 <span className="text-muted" style={{ fontSize: '0.85rem' }}>-</span>
@@ -693,7 +751,7 @@ export default function Membresias() {
                         <button
                           type="button"
                           className="btn-plan-enroll-client"
-                          onClick={() => handleEnroll(p)}
+                          onClick={() => handleOpenBillingModal(p)}
                           disabled={Boolean(activeMembership) || isEnrolling}
                           title={
                             activeMembership
@@ -728,6 +786,164 @@ export default function Membresias() {
           onClose={() => setSuccessPaymentData(null)}
           data={successPaymentData}
         />
+
+        {billingPlan && (
+          <div
+            className="billing-modal-backdrop"
+            onClick={() => setBillingPlan(null)}
+          >
+            <div
+              className="billing-modal-content"
+              style={{ maxWidth: '480px' }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="billing-modal-header">
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <CreditCard size={20} color="#2563eb" />
+                  <h3>Comprobante de Pago</h3>
+                </div>
+                <button
+                  type="button"
+                  className="billing-modal-close"
+                  onClick={() => setBillingPlan(null)}
+                  aria-label="Cerrar"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <form onSubmit={handleConfirmBillingAndPay}>
+                <div className="billing-modal-body">
+                  <div style={{ fontSize: '0.9rem', color: '#334155' }}>
+                    Plan seleccionado: <strong>{billingPlan.name}</strong> —{' '}
+                    <strong>S/ {Number(billingPlan.price).toFixed(2)} PEN</strong>
+                  </div>
+
+                  {billingError && (
+                    <div className="pos-error-callout">
+                      <AlertTriangle size={18} style={{ flexShrink: 0, marginTop: '2px' }} />
+                      <span>{billingError}</span>
+                    </div>
+                  )}
+
+                  <div className="billing-field-group">
+                    <label>Tipo de Comprobante Electrónico</label>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBillingDocType('03');
+                          setBillingError('');
+                        }}
+                        style={{
+                          padding: '9px 12px',
+                          borderRadius: '8px',
+                          border: billingDocType === '03' ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                          backgroundColor: billingDocType === '03' ? '#eff6ff' : '#ffffff',
+                          color: billingDocType === '03' ? '#1d4ed8' : '#334155',
+                          fontWeight: 600,
+                          fontSize: '0.85rem',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Boleta de Venta
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBillingDocType('01');
+                          setBillingError('');
+                        }}
+                        style={{
+                          padding: '9px 12px',
+                          borderRadius: '8px',
+                          border: billingDocType === '01' ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
+                          backgroundColor: billingDocType === '01' ? '#eff6ff' : '#ffffff',
+                          color: billingDocType === '01' ? '#1d4ed8' : '#334155',
+                          fontWeight: 600,
+                          fontSize: '0.85rem',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Factura Electrónica
+                      </button>
+                    </div>
+                  </div>
+
+                  {billingDocType === '03' ? (
+                    <div
+                      style={{
+                        padding: '10px 12px',
+                        borderRadius: '8px',
+                        backgroundColor: '#f8fafc',
+                        border: '1px solid #e2e8f0',
+                        fontSize: '0.83rem',
+                        color: '#475569',
+                      }}
+                    >
+                      Se emitirá Boleta de Venta a nombre de{' '}
+                      <strong>
+                        {user?.first_name} {user?.last_name}
+                      </strong>{' '}
+                      ({user?.tipo_documento === 'carnet_extranjeria' ? 'C.E.' : user?.tipo_documento === 'pasaporte' ? 'Pasaporte' : 'DNI'}:{' '}
+                      {user?.numero_documento || user?.dni || '—'}).
+                    </div>
+                  ) : (
+                    <div className="pos-thirdparty-box">
+                      <div className="pos-thirdparty-hint">
+                        Ingresa los datos fiscales para emitir tu Factura Electrónica con IGV 18% desglosado:
+                      </div>
+                      <div className="billing-field-group">
+                        <label>RUC (11 dígitos) *</label>
+                        <input
+                          type="text"
+                          value={billingRuc}
+                          onChange={(e) => setBillingRuc(sanitizeRuc(e.target.value))}
+                          maxLength={11}
+                          placeholder="20601234565"
+                          required
+                        />
+                      </div>
+                      <div className="billing-field-group" style={{ marginTop: '8px' }}>
+                        <label>Razón Social *</label>
+                        <input
+                          type="text"
+                          value={billingRznSocial}
+                          onChange={(e) => setBillingRznSocial(e.target.value)}
+                          placeholder="Ej. EMPRESA DEMO S.A.C."
+                          required
+                        />
+                      </div>
+                      <div className="billing-field-group" style={{ marginTop: '8px' }}>
+                        <label>Dirección Fiscal (Opcional)</label>
+                        <input
+                          type="text"
+                          value={billingAddress}
+                          onChange={(e) => setBillingAddress(e.target.value)}
+                          placeholder="Av. Principal 123, Lima"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="billing-modal-footer">
+                  <button
+                    type="button"
+                    className="btn-billing-cancel"
+                    onClick={() => setBillingPlan(null)}
+                  >
+                    Cancelar
+                  </button>
+                  <button type="submit" className="btn-billing-submit">
+                    <Check size={18} />
+                    <span>Continuar al pago</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
 
         {cancelTarget && (
           <div
