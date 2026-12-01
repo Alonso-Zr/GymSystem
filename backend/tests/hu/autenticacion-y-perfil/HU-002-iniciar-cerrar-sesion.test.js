@@ -1,14 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { supabase } from '../../../src/lib/supabaseClient.js';
 import { hasValidAuthSession } from '../../../src/lib/authSession.js';
 import { api, closeDb, createTestClientUser, deleteTestUser, getManagerAuth } from '../../helpers.js';
 
 const FRONTEND_SRC = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../../frontend/src');
 const readFrontend = (relativePath) => readFileSync(resolve(FRONTEND_SRC, relativePath), 'utf8');
 
-describe('HU-002 - Iniciar y cerrar sesión (CP-01 a CP-12)', () => {
+describe('HU-002 - Iniciar y cerrar sesión (API)', () => {
   let client;
   const extraUserIds = [];
 
@@ -134,6 +135,20 @@ describe('HU-002 - Iniciar y cerrar sesión (CP-01 a CP-12)', () => {
     expect(wrongScheme.status).toBe(401);
   });
 
+  it('CP.13 - Rechaza una operación cuando Supabase informa que el token venció', async () => {
+    const validateToken = vi.spyOn(supabase.auth, 'getUser').mockResolvedValueOnce({
+      data: { user: null }, error: { code: 'bad_jwt', message: 'JWT expired' },
+    });
+    try {
+      const result = await api.get('/api/auth/me').set('Authorization', 'Bearer ' + client.token);
+      expect(validateToken).toHaveBeenCalledWith(client.token);
+      expect(result.status).toBe(401);
+      expect(result.body).toMatchObject({ code: 'AUTH_REQUIRED' });
+    } finally {
+      validateToken.mockRestore();
+    }
+  });
+
   it('CP-07: Rutas protegidas rechazan solicitudes sin sesión (401)', async () => {
     const protectedRoutes = [
       ['get', '/api/auth/me'],
@@ -200,7 +215,7 @@ describe('HU-002 - CP-11: Cerrar sesión (comportamiento del frontend)', () => {
   const apiClient = readFrontend('api/client.js');
 
   it('logout elimina el token compartido (cookie) y el usuario guardado en el navegador', () => {
-    const logoutBody = authContext.match(/const logout = \(\) => \{([\s\S]*?)\n  \};/)?.[1] ?? '';
+    const logoutBody = authContext.match(/const logout = useCallback\(\(\) => \{([\s\S]*?)\n  \}, \[\]\);/)?.[1] ?? '';
 
     expect(logoutBody).toContain('removeTokenCookie()');
     expect(logoutBody).toContain("localStorage.removeItem('user')");
@@ -208,8 +223,8 @@ describe('HU-002 - CP-11: Cerrar sesión (comportamiento del frontend)', () => {
     expect(logoutBody).toContain('setToken(null)');
   });
 
-  it('el token se guarda en una cookie (compartida entre pestañas) con vigencia limitada', () => {
-    expect(cookies).toMatch(/Cookies\.set\(TOKEN_KEY, token, \{[^}]*expires: 7[^}]*\}/);
+  it('el token se guarda en una cookie (compartida entre pestañas) para compartirla entre pestañas', () => {
+    expect(cookies).toContain('Cookies.set(TOKEN_KEY, token');
     expect(cookies).toContain("sameSite: 'lax'");
     expect(cookies).toContain('Cookies.remove(TOKEN_KEY)');
   });

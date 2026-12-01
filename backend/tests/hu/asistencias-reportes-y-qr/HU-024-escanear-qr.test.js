@@ -189,7 +189,7 @@ const pause = 'Pausar cámara';
 
 // El navegador decodifica un QR real desde un vídeo controlado por la prueba.
 // Las respuestas de la API son simuladas para aislar la interacción de la cámara.
-describe.skipIf(process.env.RUN_HU024_BROWSER !== '1')('HU-024 - Escanear QR de verificación en clase (navegador)', () => {
+describe('HU-024 - Escanear QR de verificación en clase (navegador)', () => {
   let browser;
   let server;
   let origin;
@@ -211,7 +211,7 @@ describe.skipIf(process.env.RUN_HU024_BROWSER !== '1')('HU-024 - Escanear QR de 
       });
       await server.listen();
       origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-      const channel = process.env.HU024_BROWSER_CHANNEL;
+      const channel = process.env.HU024_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined);
       browser = await chromium.launch(channel ? { channel } : {});
     } finally {
       if (previousApiUrl === undefined) delete process.env.VITE_API_URL;

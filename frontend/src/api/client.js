@@ -2,6 +2,15 @@ import { getTokenCookie } from '../utils/cookies';
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000/api';
 
+export const SESSION_REJECTED = 'gymstark:session-rejected';
+
+function notifySessionRejection(response, data, requestToken) {
+  // Una respuesta atrasada no debe cerrar una sesión que se inició después.
+  if (response.status === 401 && data?.code === 'AUTH_REQUIRED' && requestToken === getTokenCookie()) {
+    window.dispatchEvent(new Event(SESSION_REJECTED));
+  }
+}
+
 async function request(endpoint, options = {}) {
   const url = `${BASE_URL}${endpoint}`;
   const token = getTokenCookie();
@@ -27,6 +36,7 @@ async function request(endpoint, options = {}) {
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok) {
+      notifySessionRejection(response, data, token);
       throw new Error(data.error || data.message || `Error del servidor (${response.status})`);
     }
 
@@ -52,6 +62,7 @@ export const apiClient = {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
+      notifySessionRejection(res, err, token);
       throw new Error(err.error || 'Error al descargar el archivo');
     }
     const blob = await res.blob();

@@ -26,13 +26,9 @@ npm run test:watch
 npx vitest run tests/hu/autenticacion-y-perfil/HU-001-registro-cliente.test.js
 ```
 
-### Pruebas opcionales de navegador (QR con Playwright + Vite)
+### Ejecutar por historia
 
-Las pruebas de interfaz en Chromium para `HU-022` y la parte de navegador de `HU-024` se omiten por defecto en `npm test`. Para ejecutarlas en PowerShell:
-
-```powershell
-$env:RUN_HU022_BROWSER="1"; $env:RUN_HU024_BROWSER="1"; npm test
-```
+Desde backend, usa `npm.cmd test -- HU-022 --reporter=verbose`. Las HU-002, HU-022 y HU-024 incluyen sus casos de navegador automáticamente. En Windows usan Edge en segundo plano. En otros sistemas requieren Chromium de Playwright.
 
 ## Estructura de la suite
 
