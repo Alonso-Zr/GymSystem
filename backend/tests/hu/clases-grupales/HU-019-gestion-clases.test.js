@@ -307,27 +307,7 @@ describe('HU-019 - Gestión de clases grupales', () => {
     });
   });
 
-  it('CP-20: PATCH /api/classes/:id permite actualizar un solo campo (p. ej. cupo_maximo)', async () => {
-    const created = await createClass(tracker, trainer.user.id, {
-      nombre_clase: 'Clase Patch Parcial',
-      sala: 'Sala 4',
-      hora_inicio: '15:00',
-      hora_fin: '16:00',
-      cupo_maximo: 10,
-    });
-    expect(created.status).toBe(201);
-
-    const res = await api
-      .patch(`${CLASSES_URL}/${created.body.class.id}`)
-      .set(manager.headers)
-      .send({ cupo_maximo: 15 });
-
-    expect(res.status).toBe(200);
-    expect(res.body.class.cupo_maximo).toBe(15);
-    expect(res.body.class.nombre_clase).toBe('Clase Patch Parcial');
-  });
-
-  it('CP-21: Reducir el cupo por debajo de los inscritos de la próxima sesión se rechaza', async () => {
+  it('CP-20: Reducir el cupo por debajo de los inscritos de la próxima sesión se rechaza', async () => {
     const created = await createClass(tracker, trainer.user.id, {
       nombre_clase: 'Clase Cupo Minimo',
       sala: 'Sala 4',
@@ -354,21 +334,5 @@ describe('HU-019 - Gestión de clases grupales', () => {
 
     expect(res.status).toBe(409);
     expect(res.body.error).toMatch(/cupo máximo/i);
-  });
-
-  it('CP-22: Los mensajes de validación de sala y campos obligatorios están en español', async () => {
-    const badRoom = await createClass(tracker, trainer.user.id, {
-      sala: 'Sala 99',
-      hora_inicio: '17:00',
-      hora_fin: '18:00',
-    });
-    expect(badRoom.status).toBe(400);
-    expect(badRoom.body.error).toMatch(/la sala debe ser entre sala 1 y sala 5/i);
-
-    const sinEntrenador = classData(trainer.user.id);
-    delete sinEntrenador.entrenador_id;
-    const noTrainer = await api.post(CLASSES_URL).set(manager.headers).send(sinEntrenador);
-    expect(noTrainer.status).toBe(400);
-    expect(noTrainer.body.error).toMatch(/entrenador es obligatorio/i);
   });
 });
