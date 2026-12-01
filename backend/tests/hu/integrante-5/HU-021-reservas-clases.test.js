@@ -88,7 +88,8 @@ describe('HU-021 - Gestión de reservas de clases', () => {
     await pool.query(
       `INSERT INTO memberships (id, user_id, plan_id, status, start_date, end_date)
        VALUES ($1, $2, (SELECT id FROM plans WHERE nivel_clases = 'todas' LIMIT 1), 'ACTIVE',
-               CURRENT_DATE - INTERVAL '31 days', CURRENT_DATE - INTERVAL '1 day')`,
+               (now() AT TIME ZONE 'America/Lima')::date - INTERVAL '31 days',
+               (now() AT TIME ZONE 'America/Lima')::date - INTERVAL '1 day')`,
       [memId, vencida.user.id]
     );
     expect((await enroll(classId, vencida.headers)).status).toBe(403);
