@@ -9,7 +9,7 @@ import {
   getManagerAuth,
 } from '../../helpers.js';
 
-describe('HU-012 - Consultar pagos y descargar comprobantes (CP-01 a CP-08)', () => {
+describe('HU-012 - Consultar pagos y descargar comprobantes (CP-01 a CP-09)', () => {
   let manager;
   let client;
   let otherClient;
@@ -17,8 +17,8 @@ describe('HU-012 - Consultar pagos y descargar comprobantes (CP-01 a CP-08)', ()
 
   const createPlanAndPay = async (targetClient = client, billingDetails = {
     tipo_doc: '03',
-    num_doc: '40112233',
-    rzn_social: 'CLIENTE COMPROBANTE TEST',
+    num_doc: '70120001',
+    rzn_social: 'Luis Rojas Díaz',
   }) => {
     const planRes = await api
       .post('/api/plans')
@@ -48,8 +48,24 @@ describe('HU-012 - Consultar pagos y descargar comprobantes (CP-01 a CP-08)', ()
 
   beforeAll(async () => {
     manager = await getManagerAuth();
-    client = await createTestClientUser();
-    otherClient = await createTestClientUser();
+    client = await createTestClientUser({
+      first_name: 'Luis',
+      last_name: 'Rojas Díaz',
+      tipo_documento: 'dni',
+      numero_documento: '70120001',
+      phone: '987654321',
+      date_of_birth: '1998-04-12',
+      email: `luis.hu012.${Date.now()}@example.com`,
+    });
+    otherClient = await createTestClientUser({
+      first_name: 'Ana',
+      last_name: 'Torres Vega',
+      tipo_documento: 'dni',
+      numero_documento: '70120002',
+      phone: '987654321',
+      date_of_birth: '1998-04-12',
+      email: `ana.hu012.${Date.now()}@example.com`,
+    });
   });
 
   afterEach(async () => {
