@@ -68,6 +68,12 @@ export default function ManagerOnboardingModal({ isManager }) {
       setErrorMsg('La hora de cierre debe ser posterior a la hora de apertura.');
       return;
     }
+    const [openH, openM] = openingTime.split(':').map(Number);
+    const [closeH, closeM] = closingTime.split(':').map(Number);
+    if (closeH * 60 + closeM - (openH * 60 + openM) < 240) {
+      setErrorMsg('El horario de atención debe tener una duración mínima de 4 horas.');
+      return;
+    }
 
     setSaving(true);
     try {

@@ -64,6 +64,12 @@ export default function Configuracion() {
       setErrorMsg('La hora de cierre debe ser posterior a la hora de apertura.');
       return;
     }
+    const [openH, openM] = form.openingTime.split(':').map(Number);
+    const [closeH, closeM] = form.closingTime.split(':').map(Number);
+    if (closeH * 60 + closeM - (openH * 60 + openM) < 240) {
+      setErrorMsg('El horario de atención debe tener una duración mínima de 4 horas.');
+      return;
+    }
 
     setSaving(true);
     try {

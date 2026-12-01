@@ -22,6 +22,22 @@ function normalizeTime(timeStr) {
   return `${parts[0].padStart(2, '0')}:${parts[1].padStart(2, '0')}:00`;
 }
 
+function parseValidIsoDate(raw) {
+  if (raw === undefined || raw === null || raw === '') {
+    return { ok: true, value: null };
+  }
+  const str = String(raw).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(str)) {
+    return { ok: false, value: null };
+  }
+  const [y, m, d] = str.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() + 1 !== m || dt.getUTCDate() !== d) {
+    return { ok: false, value: null };
+  }
+  return { ok: true, value: str };
+}
+
 async function validateClassAgainstSettings({ sala, startNorm, endNorm }) {
   const settings = await getGymSettings();
   const allowedRooms = new Set(
@@ -75,7 +91,11 @@ export const enrollClass = async (req, res) => {
     });
   }
 
-  const fechaSesion = req.body?.fecha_sesion ? String(req.body.fecha_sesion).slice(0, 10) : null;
+  const parsedFecha = parseValidIsoDate(req.body?.fecha_sesion);
+  if (!parsedFecha.ok) {
+    return res.status(400).json({ error: 'Formato de fecha_sesion inválido (use YYYY-MM-DD)' });
+  }
+  const fechaSesion = parsedFecha.value;
 
   const result = await enrollClientInClass({
     enrollmentId: newId('ENR'),
@@ -121,10 +141,11 @@ export const unenrollClass = async (req, res) => {
     return res.status(401).json({ error: 'No autenticado' });
   }
 
-  const fechaSesion =
-    req.query?.fecha_sesion || req.body?.fecha_sesion
-      ? String(req.query?.fecha_sesion || req.body?.fecha_sesion).slice(0, 10)
-      : null;
+  const parsedFecha = parseValidIsoDate(req.query?.fecha_sesion || req.body?.fecha_sesion);
+  if (!parsedFecha.ok) {
+    return res.status(400).json({ error: 'Formato de fecha_sesion inválido (use YYYY-MM-DD)' });
+  }
+  const fechaSesion = parsedFecha.value;
 
   const result = await unenrollClientFromClass({
     classId: req.params.id,
@@ -267,6 +288,10 @@ export const updateClass = async (req, res) => {
     estado,
   } = req.body;
 
+  if (Object.keys(req.body || {}).length === 0) {
+    return res.status(400).json({ error: 'Debes enviar al menos un campo para actualizar' });
+  }
+
   let resolvedCatalogId = catalog_id !== undefined ? catalog_id : existing.catalog_id;
   let resolvedNombre = nombre_clase ? nombre_clase.trim() : existing.nombre_clase;
   let resolvedCategoria = categoria || existing.categoria || 'basica';
@@ -280,36 +305,61 @@ export const updateClass = async (req, res) => {
     resolvedCategoria = catItem.categoria;
   }
 
-  const trainer = await findUserById(entrenador_id);
+  const targetEntrenadorId = entrenador_id ?? existing.entrenador_id;
+  const trainer = await findUserById(targetEntrenadorId);
   if (!trainer || trainer.role !== ROLES.TRAINER) {
     return res.status(400).json({ error: 'El entrenador seleccionado no es válido' });
   }
 
-  const startNorm = normalizeTime(hora_inicio);
-  const endNorm = normalizeTime(hora_fin);
+  const targetSala = sala ?? existing.sala;
+  const targetDiaSemana = dia_semana !== undefined ? Number(dia_semana) : existing.dia_semana;
+  const startNorm = hora_inicio ? normalizeTime(hora_inicio) : existing.hora_inicio;
+  const endNorm = hora_fin ? normalizeTime(hora_fin) : existing.hora_fin;
+  const targetCupo = cupo_maximo !== undefined ? Number(cupo_maximo) : existing.cupo_maximo;
+  const targetDescripcion =
+    descripcion !== undefined ? (descripcion ? descripcion.trim() : null) : existing.descripcion;
 
-  const settingsError = await validateClassAgainstSettings({ sala, startNorm, endNorm });
+  if (startNorm >= endNorm) {
+    return res.status(400).json({ error: 'La hora de fin debe ser posterior a la hora de inicio' });
+  }
+
+  if (targetCupo < (existing.inscritos_actuales ?? 0)) {
+    return res.status(409).json({
+      error: `No puedes reducir el cupo máximo por debajo de los ${existing.inscritos_actuales} participante(s) ya inscritos en la próxima sesión`,
+    });
+  }
+
+  const settingsError = await validateClassAgainstSettings({ sala: targetSala, startNorm, endNorm });
   if (settingsError) {
     return res.status(400).json({ error: settingsError });
   }
   const targetEstado = estado || existing.estado || 'activa';
 
+  if (targetEstado === 'inactiva' && existing.estado !== 'inactiva') {
+    const futureCount = await countFutureEnrollments(existing.id);
+    if (futureCount > 0) {
+      return res.status(409).json({
+        error: 'No se puede desactivar una clase que ya tiene participantes inscritos en sesiones próximas',
+      });
+    }
+  }
+
   if (targetEstado === 'activa') {
     const conflicts = await findScheduleConflicts({
-      entrenadorId: entrenador_id,
-      sala,
-      diaSemana: Number(dia_semana),
+      entrenadorId: targetEntrenadorId,
+      sala: targetSala,
+      diaSemana: targetDiaSemana,
       horaInicio: startNorm,
       horaFin: endNorm,
       excludeClassId: existing.id,
     });
 
     if (conflicts.length > 0) {
-      const trainerConflict = conflicts.some((c) => c.entrenador_id === entrenador_id);
+      const trainerConflict = conflicts.some((c) => c.entrenador_id === targetEntrenadorId);
       return res.status(409).json({
         error: trainerConflict
           ? 'El entrenador ya tiene una clase asignada en ese día y horario'
-          : `La ${sala} ya tiene una clase programada en ese día y horario`,
+          : `La ${targetSala} ya tiene una clase programada en ese día y horario`,
         conflicts,
       });
     }
@@ -319,13 +369,13 @@ export const updateClass = async (req, res) => {
     catalogId: resolvedCatalogId,
     nombreClase: resolvedNombre,
     categoria: resolvedCategoria,
-    descripcion: descripcion ? descripcion.trim() : null,
-    entrenadorId: entrenador_id,
-    sala,
-    diaSemana: Number(dia_semana),
+    descripcion: targetDescripcion,
+    entrenadorId: targetEntrenadorId,
+    sala: targetSala,
+    diaSemana: targetDiaSemana,
     horaInicio: startNorm,
     horaFin: endNorm,
-    cupoMaximo: Number(cupo_maximo),
+    cupoMaximo: targetCupo,
     estado: targetEstado,
   });
 
@@ -343,7 +393,11 @@ export const getClassEnrollments = async (req, res) => {
     return res.status(403).json({ error: 'No tienes permiso para ver los participantes de esta clase' });
   }
 
-  const fechaSesion = req.query?.fecha_sesion ? String(req.query.fecha_sesion).slice(0, 10) : null;
+  const parsedFecha = parseValidIsoDate(req.query?.fecha_sesion);
+  if (!parsedFecha.ok) {
+    return res.status(400).json({ error: 'Formato de fecha_sesion inválido (use YYYY-MM-DD)' });
+  }
+  const fechaSesion = parsedFecha.value;
   const enrollments = await listEnrollmentsByClassId(existing.id, fechaSesion);
   return res.json({ class: existing, enrollments, proxima_fecha: fechaSesion || existing.proxima_fecha });
 };

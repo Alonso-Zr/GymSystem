@@ -12,6 +12,8 @@ export default function PaymentSuccessModal({ isOpen, onClose, data }) {
   const { invoice, plan } = data;
   const docTypeLabel = invoice?.tipo_doc === '01' ? 'Factura Electrónica' : 'Boleta de Venta Electrónica';
   const docCode = invoice ? `${invoice.serie}-${String(invoice.correlativo).padStart(8, '0')}` : 'B001-00000001';
+  const clientDocLabels = { '6': 'RUC', '4': 'C.E.', '7': 'Pasaporte', '1': 'DNI' };
+  const clientDocLabel = clientDocLabels[String(invoice?.client_tipo_doc)] || 'Doc.';
 
   const handleDownloadPdf = async () => {
     if (!invoice?.id) {
@@ -62,7 +64,7 @@ export default function PaymentSuccessModal({ isOpen, onClose, data }) {
 
               <div style={{ fontSize: '0.85rem', color: '#64748b', display: 'flex', flexDirection: 'column', gap: '3px' }}>
                 <div><strong>Cliente:</strong> {invoice.client_rzn_social}</div>
-                <div><strong>Documento:</strong> {invoice.client_tipo_doc === '6' ? 'RUC' : 'DNI'} {invoice.client_num_doc}</div>
+                <div><strong>Documento:</strong> {clientDocLabel} {invoice.client_num_doc}</div>
                 <div><strong>Total:</strong> S/ {Number(invoice.total_venta).toFixed(2)} PEN</div>
               </div>
             </div>
@@ -76,7 +78,7 @@ export default function PaymentSuccessModal({ isOpen, onClose, data }) {
               disabled={downloading}
             >
               <Download size={18} />
-              <span>{downloading ? 'Descargando...' : 'Descargar Boleta de Venta (PDF)'}</span>
+              <span>{downloading ? 'Descargando...' : `Descargar ${docTypeLabel} (PDF)`}</span>
             </button>
           )}
 

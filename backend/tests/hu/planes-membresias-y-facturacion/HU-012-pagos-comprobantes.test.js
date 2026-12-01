@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { pool } from '../../../src/db/index.js';
+import { buildSunatQrText } from '../../../src/lib/apisperu.js';
 import {
   api,
   closeDb,
@@ -174,5 +175,20 @@ describe('HU-012 - Consultar pagos y descargar comprobantes (CP-01 a CP-08)', ()
 
     const invPdfUnauth = await api.get('/api/invoices/INV-TEST/pdf');
     expect(invPdfUnauth.status).toBe(401);
+  });
+
+  it('CP-09: Genera el texto QR SUNAT oficial (RS 318-2017) para Boleta y Factura', () => {
+    const qrText = buildSunatQrText({
+      tipoDoc: '01',
+      serie: 'F001',
+      correlativo: 2,
+      mtoIGV: 13.73,
+      mtoImpVenta: 90.0,
+      fechaEmision: '2026-11-30T10:00:00-05:00',
+      company: { ruc: '20609494358' },
+      client: { tipoDoc: '6', numDoc: '20552103816' },
+    });
+
+    expect(qrText).toBe('20609494358|01|F001|00000002|13.73|90.00|2026-11-30|6|20552103816|');
   });
 });

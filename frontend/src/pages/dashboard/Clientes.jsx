@@ -1,13 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Banknote } from 'lucide-react';
 import { membershipsApi } from '../../api/membershipsApi';
-import { plansApi } from '../../api/plansApi';
 import { usersApi } from '../../api/usersApi';
-import CashPaymentModal from '../../components/CashPaymentModal';
-import PaymentSuccessModal from '../../components/PaymentSuccessModal';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import UserDetailsModal from '../../components/UserDetailsModal';
-import UserEditModal from '../../components/UserEditModal';
 import UserModal from '../../components/UserModal';
 import { useAuth } from '../../context/AuthContext';
 import '../../styles/clientes.css';
@@ -16,15 +11,10 @@ export default function Clientes() {
   const { user: currentUser } = useAuth();
   const [clients, setClients] = useState([]);
   const [memberships, setMemberships] = useState([]);
-  const [plans, setPlans] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [membershipFilter, setMembershipFilter] = useState('ALL'); // ALL | WITH_MEMBERSHIP | WITHOUT_MEMBERSHIP
   const [selectedClient, setSelectedClient] = useState(null);
-  const [editingClient, setEditingClient] = useState(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [showCashModal, setShowCashModal] = useState(false);
-  const [cashPreselectedClientId, setCashPreselectedClientId] = useState(null);
-  const [successPaymentData, setSuccessPaymentData] = useState(null);
   const [loading, setLoading] = useState(true);
 
   // Cargar clientes y membresías al montar el componente
@@ -35,13 +25,12 @@ export default function Clientes() {
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [usersRes, membershipsRes, plansRes] = await Promise.all([
+      const [usersRes, membershipsRes] = await Promise.all([
         usersApi.getUsers(),
         membershipsApi.getAllMemberships().catch((err) => {
           console.warn('No se pudieron obtener todas las membresías:', err);
           return { memberships: [] };
         }),
-        plansApi.getPlans().catch(() => ({ plans: [] })),
       ]);
 
       const onlyClients = (usersRes?.users || []).filter(
@@ -49,7 +38,6 @@ export default function Clientes() {
       );
       setClients(onlyClients);
       setMemberships(membershipsRes?.memberships || []);
-      setPlans(plansRes?.plans || []);
     } catch (error) {
       console.error('Error al cargar la información de clientes:', error);
     } finally {
@@ -59,15 +47,6 @@ export default function Clientes() {
 
   const handleClientCreated = (newClient) => {
     setClients((prev) => [newClient, ...prev]);
-  };
-
-  const handleClientUpdated = (updatedClient) => {
-    setClients((prev) =>
-      prev.map((c) => (c.id === updatedClient.id ? { ...c, ...updatedClient } : c))
-    );
-    if (selectedClient?.id === updatedClient.id) {
-      setSelectedClient((prev) => ({ ...prev, ...updatedClient }));
-    }
   };
 
   const getInitials = (firstName, lastName) => {
@@ -118,7 +97,6 @@ export default function Clientes() {
     );
   });
 
-  const canManageClients = ['MANAGER', 'RECEPTIONIST'].includes(currentUser?.role);
   const canCreateClients = currentUser?.role === 'RECEPTIONIST';
 
   return (
@@ -160,30 +138,6 @@ export default function Clientes() {
               <option value="WITHOUT_MEMBERSHIP">Sin membresía</option>
             </select>
 
-            {/* Botón Cobrar en Efectivo */}
-            {canManageClients && (
-              <button
-                type="button"
-                onClick={() => {
-                  setCashPreselectedClientId(null);
-                  setShowCashModal(true);
-                }}
-                className="btn-primary"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '0.625rem 1rem',
-                  borderRadius: '8px',
-                  fontWeight: 600,
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                <Banknote size={17} />
-                <span>Cobrar en Efectivo</span>
-              </button>
-            )}
-
             {/* Botón Nuevo Cliente (solo Recepcionista) */}
             {canCreateClients && (
               <button
@@ -209,7 +163,6 @@ export default function Clientes() {
                   <th>N° Documento</th>
                   <th>Teléfono</th>
                   <th>Membresía</th>
-                  {canManageClients && <th className="text-center">Acciones</th>}
                 </tr>
               </thead>
               <tbody>
@@ -264,28 +217,12 @@ export default function Clientes() {
                           </span>
                         )}
                       </td>
-                      {canManageClients && (
-                        <td className="text-center" style={{ padding: '1.125rem 1.5rem' }}>
-                          <div style={{ display: 'inline-flex', gap: '8px', alignItems: 'center' }}>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setEditingClient(client);
-                              }}
-                              className="clientes-btn-edit"
-                            >
-                              Editar
-                            </button>
-                          </div>
-                        </td>
-                      )}
                     </tr>
                   );
                 })}
                 {filteredClients.length === 0 && (
                   <tr>
-                    <td colSpan={canManageClients ? 5 : 4} className="clientes-empty-state">
+                    <td colSpan={4} className="clientes-empty-state">
                       No se encontraron clientes registrados.
                     </td>
                   </tr>
@@ -302,7 +239,6 @@ export default function Clientes() {
         onClose={() => setSelectedClient(null)}
         user={selectedClient}
         membership={selectedClient ? getActiveMembership(selectedClient.id) : null}
-        onEdit={canManageClients ? (c) => setEditingClient(c) : undefined}
       />
 
       {/* Modal para Crear Nuevo Cliente */}
@@ -313,37 +249,6 @@ export default function Clientes() {
         title="Nuevo Cliente"
         defaultRole="CLIENT"
         allowedRoles={['CLIENT']}
-      />
-
-      {/* Modal para Editar Cliente */}
-      <UserEditModal
-        isOpen={Boolean(editingClient)}
-        onClose={() => setEditingClient(null)}
-        user={editingClient}
-        onUserUpdated={handleClientUpdated}
-      />
-
-      {/* Modal de Cobro Presencial en Efectivo */}
-      <CashPaymentModal
-        isOpen={showCashModal}
-        onClose={() => {
-          setShowCashModal(false);
-          setCashPreselectedClientId(null);
-        }}
-        onSuccess={(data) => {
-          fetchData();
-          setSuccessPaymentData(data);
-        }}
-        plans={plans}
-        memberships={memberships}
-        preselectedClientId={cashPreselectedClientId}
-      />
-
-      {/* Modal de Comprobante Emitido */}
-      <PaymentSuccessModal
-        isOpen={Boolean(successPaymentData)}
-        onClose={() => setSuccessPaymentData(null)}
-        data={successPaymentData}
       />
     </DashboardLayout>
   );

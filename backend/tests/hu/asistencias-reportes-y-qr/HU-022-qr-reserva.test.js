@@ -25,7 +25,7 @@ const reservedClasses = [
 }));
 
 // La suite usa Chromium y Vite. El comando de integración del backend puede ejecutarse sin ellos.
-describe.skipIf(process.env.RUN_HU022_BROWSER !== '1')('HU-022 - Mostrar mi QR para verificar mis reservas', () => {
+describe('HU-022 - Mostrar mi QR para verificar mis reservas', () => {
   let browser;
   let server;
   let origin;
@@ -43,7 +43,7 @@ describe.skipIf(process.env.RUN_HU022_BROWSER !== '1')('HU-022 - Mostrar mi QR p
       server = await createServer({ root: frontendRoot, server: { host: '127.0.0.1', port: 0, hmr: false } });
       await server.listen();
       origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-      const channel = process.env.HU022_BROWSER_CHANNEL;
+      const channel = process.env.HU022_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined);
       browser = await chromium.launch(channel ? { channel } : {});
     } finally {
       if (previousApiUrl === undefined) delete process.env.VITE_API_URL;
@@ -72,6 +72,15 @@ describe.skipIf(process.env.RUN_HU022_BROWSER !== '1')('HU-022 - Mostrar mi QR p
         return route.fulfill({ json: { access_token: 'qr-demo-token', user: account } });
       }
       if (path === '/api/auth/me') return route.fulfill({ json: { user: account } });
+      if (path === '/api/memberships/me') {
+        return route.fulfill({
+          json: {
+            memberships: account?.role === 'CLIENT'
+              ? [{ id: 'MEM-demo', status: 'ACTIVE', plan_name: 'Plan Total', nivel_clases: 'todas', start_date: '2026-11-01', end_date: '2026-12-31' }]
+              : [],
+          },
+        });
+      }
       if (path === '/api/classes') {
         reservationRequests += 1;
         return route.fulfill({ json: { classes: account === accounts.juan ? reservedClasses : [] } });

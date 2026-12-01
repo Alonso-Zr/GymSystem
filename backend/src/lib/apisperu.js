@@ -290,7 +290,8 @@ export const generateFallbackPdf = (ubl) => {
       const dateStr = ubl.fechaEmision
         ? new Date(ubl.fechaEmision).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'medium' })
         : new Date().toLocaleString('es-PE');
-      const clientDocLabel = ubl.client.tipoDoc === '6' ? 'RUC:' : 'DNI:';
+      const sunatDocLabels = { '6': 'RUC:', '4': 'C.E.:', '7': 'Pasaporte:', '1': 'DNI:' };
+      const clientDocLabel = sunatDocLabels[String(ubl.client.tipoDoc)] || 'Doc.:';
 
       // Columna Izquierda
       doc.fontSize(8).font('Helvetica-Bold').fillColor(primaryBlue).text('Razón Social: ', 50, yClient + 8, { continued: true });
@@ -392,8 +393,9 @@ export const generateFallbackPdf = (ubl) => {
       doc.font('Helvetica-Bold').fontSize(7.5).fillColor(primaryBlue).text(`Resumen: `, 50, boxFooterY + 8, { continued: true });
       doc.font('Helvetica').fillColor(darkNavy).text(hashStr);
       doc.fontSize(7).fillColor(textMuted);
+      const footerDocName = ubl.tipoDoc === '01' ? 'FACTURA ELECTRÓNICA' : 'BOLETA DE VENTA ELECTRÓNICA';
       doc.text(
-        'Representación Impresa de la BOLETA DE VENTA ELECTRÓNICA autorizada por SUNAT. El usuario puede consultar su validez en SUNAT Virtual: www.sunat.gob.pe, en Operaciones sin Clave SOL / Consulta de validez del CPE.',
+        `Representación Impresa de la ${footerDocName} autorizada por SUNAT. El usuario puede consultar su validez en SUNAT Virtual: www.sunat.gob.pe, en Operaciones sin Clave SOL / Consulta de validez del CPE.`,
         50,
         boxFooterY + 22,
         { width: 425 }

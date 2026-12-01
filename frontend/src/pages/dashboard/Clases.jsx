@@ -38,7 +38,7 @@ const DIAS_SEMANA = [
 
 const STATUS_LABELS = {
   activa: 'Activa',
-  inactiva: 'Pausada',
+  inactiva: 'Inactiva',
 };
 
 const INITIAL_FORM = {
@@ -728,7 +728,7 @@ export default function Clases() {
                                         >
                                           <span className="timetable-event-title">{cls.nombre_clase}</span>
                                           {isInactive ? (
-                                            <span className="classes-status-badge status-cancelada">Pausada</span>
+                                            <span className="classes-status-badge status-cancelada">Inactiva</span>
                                           ) : cls.ya_inscrito ? (
                                             <span className="classes-status-badge status-programada">Inscrito</span>
                                           ) : null}
@@ -893,7 +893,7 @@ export default function Clases() {
                                     : isFull
                                       ? 'Llena'
                                       : isInactive
-                                        ? 'Pausada'
+                                        ? 'Inactiva'
                                         : hasActiveMembership === false
                                           ? 'Membresía requerida'
                                           : !canClientEnrollInClass(cls)
@@ -1109,27 +1109,46 @@ export default function Clases() {
                 Horario permitido según atención del gimnasio: {gymSettings.openingTime} - {gymSettings.closingTime}
               </p>
 
-              {editingClass && (
-                <div className="classes-form-field">
-                  <label>Estado del horario</label>
-                  <div className="classes-pill-group">
-                    <button
-                      type="button"
-                      className={`classes-pill-btn ${(form.estado || 'activa') === 'activa' ? 'active' : ''}`}
-                      onClick={() => setForm((prev) => ({ ...prev, estado: 'activa' }))}
-                    >
-                      Activa
-                    </button>
-                    <button
-                      type="button"
-                      className={`classes-pill-btn ${form.estado === 'inactiva' ? 'active' : ''}`}
-                      onClick={() => setForm((prev) => ({ ...prev, estado: 'inactiva' }))}
-                    >
-                      Pausada
-                    </button>
+              {editingClass && (() => {
+                const enrolledCount = Number(editingClass.inscritos_actuales || 0);
+                const cannotPause = enrolledCount > 0 && (editingClass.estado || 'activa') === 'activa';
+                return (
+                  <div className="classes-form-field">
+                    <label>Estado del horario</label>
+                    <div className="classes-pill-group">
+                      <button
+                        type="button"
+                        className={`classes-pill-btn ${(form.estado || 'activa') === 'activa' ? 'active' : ''}`}
+                        onClick={() => setForm((prev) => ({ ...prev, estado: 'activa' }))}
+                      >
+                        Activa
+                      </button>
+                      <button
+                        type="button"
+                        className={`classes-pill-btn ${form.estado === 'inactiva' ? 'active' : ''}`}
+                        onClick={() => {
+                          if (!cannotPause) {
+                            setForm((prev) => ({ ...prev, estado: 'inactiva' }));
+                          }
+                        }}
+                        disabled={cannotPause}
+                        title={
+                          cannotPause
+                            ? 'No se puede desactivar mientras haya clientes inscritos'
+                            : 'Desactivar horario de clase'
+                        }
+                      >
+                        Inactiva
+                      </button>
+                    </div>
+                    {cannotPause && (
+                      <p style={{ margin: '4px 0 0 0', fontSize: '0.78rem', color: '#b45309' }}>
+                        No se puede desactivar esta clase porque tiene {enrolledCount} participante(s) inscrito(s).
+                      </p>
+                    )}
                   </div>
-                </div>
-              )}
+                );
+              })()}
 
               <div className="classes-modal-actions">
                 <button
@@ -1271,7 +1290,7 @@ export default function Clases() {
                           {cls.categoria === 'especializada' ? 'Clase Especializada' : 'Clase Fitness'}
                         </span>
                         {isInactive && (
-                          <span className="classes-status-badge status-cancelada">Pausada</span>
+                          <span className="classes-status-badge status-cancelada">Inactiva</span>
                         )}
                       </div>
                       <span style={{ fontSize: '0.82rem', color: '#2563eb', fontWeight: 600 }}>
@@ -1538,9 +1557,9 @@ export default function Clases() {
                           onClick={() => handleToggleCatalogActive(item)}
                           className={`classes-status-badge ${item.is_active ? 'status-programada' : 'status-cancelada'}`}
                           style={{ cursor: 'pointer', border: 'none' }}
-                          title="Clic para activar o pausar"
+                          title="Clic para activar o desactivar"
                         >
-                          {item.is_active ? 'Activa' : 'Pausada'}
+                          {item.is_active ? 'Activa' : 'Inactiva'}
                         </button>
                       </td>
                       <td>

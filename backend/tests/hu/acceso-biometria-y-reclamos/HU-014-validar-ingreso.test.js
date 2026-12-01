@@ -1,0 +1,664 @@
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import {
+  getTodayAttendanceStats,
+  insertAttendance,
+  registerExitOnAttendance,
+} from '../../../src/db/attendances.js';
+import {
+  getCapacityStatus,
+  getMaxCapacity,
+  updateMaxCapacity,
+} from '../../../src/db/dashboard.js';
+import { pool } from '../../../src/db/index.js';
+import { deleteMembershipById, insertMembership } from '../../../src/db/memberships.js';
+import { newId } from '../../../src/lib/id.js';
+import { validateAccessSchema } from '../../../src/schemas/access.schema.js';
+import {
+  api,
+  closeDb,
+  deleteTestUser,
+  getManagerAuth,
+} from '../../helpers.js';
+
+function makeNormalizedEmbedding(seed = 1, dims = 128) {
+  const vec = Array.from({ length: dims }, (_, i) =>
+    Math.sin((i + 1) * 0.37 + seed * 1.91)
+  );
+  const norm = Math.hypot(...vec) || 1;
+  return vec.map((v) => v / norm);
+}
+
+function makeEmbeddingWithSimilarity(baseEmbedding, targetSimilarity) {
+  const orthogonal = baseEmbedding.map((_, i) => (i % 2 === 0 ? 1 : -1));
+  const dot = orthogonal.reduce((sum, val, i) => sum + val * baseEmbedding[i], 0);
+  const proj = orthogonal.map((val, i) => val - dot * baseEmbedding[i]);
+  const projNorm = Math.hypot(...proj) || 1;
+  const unitProj = proj.map((v) => v / projNorm);
+
+  const sim = Math.max(-1, Math.min(1, targetSimilarity));
+  const mixed = baseEmbedding.map(
+    (v, i) => sim * v + Math.sqrt(1 - sim * sim) * unitProj[i]
+  );
+  const finalNorm = Math.hypot(...mixed) || 1;
+  return mixed.map((v) => v / finalNorm);
+}
+
+async function getTableColumns(tableName) {
+  const { rows } = await pool.query(
+    `SELECT column_name
+     FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = $1`,
+    [tableName]
+  );
+  return new Set(rows.map((r) => r.column_name));
+}
+
+async function resolveValidNivelClases() {
+  const { rows } = await pool.query(
+    `SELECT pg_get_constraintdef(c.oid) AS def
+     FROM pg_constraint c
+     JOIN pg_class t ON c.conrelid = t.oid
+     JOIN pg_namespace n ON t.relnamespace = n.oid
+     WHERE n.nspname = 'public'
+       AND t.relname = 'plans'
+       AND c.conname = 'plans_nivel_clases_check'`
+  );
+
+  const def = rows[0]?.def || '';
+  const matches = [...def.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+
+  if (matches.length > 0) {
+    const preferred = ['Basico', 'basico', 'BASICO', 'Básico', 'Intermedio', 'Avanzado'];
+    for (const candidate of preferred) {
+      if (matches.includes(candidate)) return candidate;
+    }
+    return matches[0];
+  }
+
+  return 'Basico';
+}
+
+async function cleanupUserByDocument(tipoDocumento, numeroDocumento) {
+  const { rows } = await pool.query(
+    `SELECT id FROM users WHERE tipo_documento = $1 AND numero_documento = $2`,
+    [tipoDocumento, numeroDocumento]
+  );
+  for (const row of rows) {
+    await pool.query('DELETE FROM attendances WHERE user_id = $1', [row.id]).catch(() => {});
+    await pool.query('DELETE FROM client_facials WHERE user_id = $1', [row.id]).catch(() => {});
+    await pool.query('DELETE FROM memberships WHERE user_id = $1', [row.id]).catch(() => {});
+    await deleteTestUser(row.id);
+  }
+}
+
+async function cleanupTestEntities({
+  users = [],
+  memberships = [],
+  plans = [],
+  attendanceIds = [],
+  maxCapacityToRestore = null,
+}) {
+  for (const attId of attendanceIds) {
+    if (!attId) continue;
+    await pool.query('DELETE FROM attendances WHERE id = $1', [attId]).catch(() => {});
+  }
+
+  for (const user of users) {
+    const userId = typeof user === 'string' ? user : user?.id;
+    if (!userId) continue;
+    await pool.query('DELETE FROM attendances WHERE user_id = $1', [userId]).catch(() => {});
+    await pool.query('DELETE FROM client_facials WHERE user_id = $1', [userId]).catch(() => {});
+  }
+
+  for (const membershipId of memberships) {
+    if (!membershipId) continue;
+    await deleteMembershipById(membershipId).catch(() => {});
+    await pool.query('DELETE FROM memberships WHERE id = $1', [membershipId]).catch(() => {});
+  }
+
+  for (const user of users) {
+    await deleteTestUser(user).catch(() => {});
+    const userId = typeof user === 'string' ? user : user?.id;
+    if (userId) {
+      await pool.query('DELETE FROM users WHERE id = $1', [userId]).catch(() => {});
+    }
+  }
+
+  for (const planId of plans) {
+    if (!planId) continue;
+    await pool.query('DELETE FROM plans WHERE id = $1', [planId]).catch(() => {});
+  }
+
+  if (maxCapacityToRestore !== null) {
+    await updateMaxCapacity(maxCapacityToRestore).catch(() => {});
+  }
+}
+
+async function createSpecifiedClient({
+  firstName,
+  lastName,
+  tipoDocumento,
+  numeroDocumento,
+  email,
+  phone = '987654321',
+  dateOfBirth = '1995-05-12',
+  trackUser,
+}) {
+  await cleanupUserByDocument(tipoDocumento, numeroDocumento);
+
+  const res = await api
+    .post('/api/auth/register')
+    .send({
+      email,
+      password: 'TestPassword123!',
+      first_name: firstName,
+      last_name: lastName,
+      tipo_documento: tipoDocumento,
+      numero_documento: numeroDocumento,
+      phone,
+      date_of_birth: dateOfBirth,
+      acceptTerms: true,
+    });
+
+  if (res.status !== 201 || !res.body.user) {
+    throw new Error(`No se pudo registrar el cliente de prueba (${numeroDocumento}): ${res.status} ${JSON.stringify(res.body)}`);
+  }
+
+  trackUser(res.body.user);
+  return res.body.user;
+}
+
+async function createSpecifiedPlan({
+  name,
+  nivelClases,
+  description = 'Acceso general a sala de máquinas y clases grupales',
+  price = 80.0,
+  durationDays = 30,
+  trackPlan,
+}) {
+  const planCols = await getTableColumns('plans');
+  const planId = newId('pln');
+  const cols = ['id'];
+  const vals = [planId];
+
+  if (planCols.has('name')) {
+    cols.push('name');
+    vals.push(name || `Plan Mensual (${planId})`);
+  }
+  if (planCols.has('nivel_clases')) {
+    cols.push('nivel_clases');
+    vals.push(nivelClases || (await resolveValidNivelClases()));
+  }
+  if (planCols.has('description')) {
+    cols.push('description');
+    vals.push(description);
+  }
+  if (planCols.has('price')) {
+    cols.push('price');
+    vals.push(price);
+  }
+  if (planCols.has('duration_days')) {
+    cols.push('duration_days');
+    vals.push(durationDays);
+  }
+  if (planCols.has('is_active')) {
+    cols.push('is_active');
+    vals.push(true);
+  }
+
+  const placeholders = vals.map((_, i) => `$${i + 1}`).join(', ');
+  await pool.query(`INSERT INTO plans (${cols.join(', ')}) VALUES (${placeholders})`, vals);
+  trackPlan(planId);
+  return planId;
+}
+
+async function createSpecifiedMembership({
+  userId,
+  planId,
+  durationDays = 30,
+  expired = false,
+  trackMembership,
+}) {
+  const membershipId = newId('mem');
+
+  if (!expired) {
+    await insertMembership({
+      id: membershipId,
+      userId,
+      planId,
+      durationDays,
+    });
+  } else {
+    await pool.query(
+      `INSERT INTO memberships (id, user_id, plan_id, start_date, end_date, status)
+       VALUES (
+         $1, $2, $3,
+         ((now() AT TIME ZONE 'America/Lima')::date - 35),
+         ((now() AT TIME ZONE 'America/Lima')::date - 5),
+         'EXPIRED'
+       )`,
+      [membershipId, userId, planId]
+    );
+  }
+
+  trackMembership(membershipId);
+  return membershipId;
+}
+
+describe('HU-014 - Validar ingreso al gimnasio (CP-01 a CP-07)', () => {
+  const createdUsers = [];
+  const createdMemberships = [];
+  const createdPlans = [];
+  const createdAttendanceIds = [];
+  let originalMaxCapacity = null;
+
+  afterEach(async () => {
+    const capToRestore = originalMaxCapacity;
+    originalMaxCapacity = null;
+
+    await cleanupTestEntities({
+      attendanceIds: createdAttendanceIds.splice(0, createdAttendanceIds.length),
+      users: createdUsers.splice(0, createdUsers.length),
+      memberships: createdMemberships.splice(0, createdMemberships.length),
+      plans: createdPlans.splice(0, createdPlans.length),
+      maxCapacityToRestore: capToRestore,
+    });
+  });
+
+  afterAll(async () => {
+    const capToRestore = originalMaxCapacity;
+    originalMaxCapacity = null;
+
+    await cleanupTestEntities({
+      attendanceIds: createdAttendanceIds.splice(0, createdAttendanceIds.length),
+      users: createdUsers.splice(0, createdUsers.length),
+      memberships: createdMemberships.splice(0, createdMemberships.length),
+      plans: createdPlans.splice(0, createdPlans.length),
+      maxCapacityToRestore: capToRestore,
+    });
+    await closeDb();
+  });
+
+  it('CP-01: Ingreso válido por documento autoriza acceso, registra asistencia y actualiza aforo', async () => {
+    const manager = await getManagerAuth();
+
+    const user = await createSpecifiedClient({
+      firstName: 'Luis',
+      lastName: 'Rojas Díaz',
+      tipoDocumento: 'dni',
+      numeroDocumento: '70123456',
+      email: 'luis.rojas.cp01@example.com',
+      phone: '987654321',
+      trackUser: (u) => createdUsers.push(u),
+    });
+
+    const planId = await createSpecifiedPlan({
+      description: 'Plan mensual con acceso completo a sala de máquinas',
+      price: 80.0,
+      durationDays: 30,
+      trackPlan: (id) => createdPlans.push(id),
+    });
+
+    const membershipId = await createSpecifiedMembership({
+      userId: user.id,
+      planId,
+      durationDays: 30,
+      expired: false,
+      trackMembership: (id) => createdMemberships.push(id),
+    });
+
+    const statsBefore = await getTodayAttendanceStats();
+    const capacityBefore = await getCapacityStatus();
+
+    const res = await api
+      .post('/api/access/validate')
+      .set(manager.headers)
+      .send({
+        tipo_documento: 'dni',
+        numero_documento: '70123456',
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.status).toBe('GRANTED');
+    expect(res.body.client?.id).toBe(user.id);
+    expect(res.body.client?.numero_documento).toBe('70123456');
+    expect(res.body.membership?.id).toBe(membershipId);
+    expect(res.body.attendance?.entryMethod).toBe('acceso_manual');
+    if (res.body.attendance?.id) {
+      createdAttendanceIds.push(res.body.attendance.id);
+    }
+
+    const statsAfter = await getTodayAttendanceStats();
+    expect(statsAfter.total_visits).toBe(statsBefore.total_visits + 1);
+
+    const capacityAfter = await getCapacityStatus();
+    expect(capacityAfter.currentOccupancy).toBe(capacityBefore.currentOccupancy + 1);
+  });
+
+  it('CP-02: Ingreso válido por reconocimiento facial identifica cliente y registra asistencia', async () => {
+    const manager = await getManagerAuth();
+
+    const user = await createSpecifiedClient({
+      firstName: 'Ana',
+      lastName: 'Torres Vega',
+      tipoDocumento: 'dni',
+      numeroDocumento: '71234567',
+      email: 'ana.torres.cp02@example.com',
+      phone: '987654322',
+      trackUser: (u) => createdUsers.push(u),
+    });
+
+    const planId = await createSpecifiedPlan({
+      description: 'Plan mensual con acceso completo a sala de máquinas',
+      price: 80.0,
+      durationDays: 30,
+      trackPlan: (id) => createdPlans.push(id),
+    });
+
+    const membershipId = await createSpecifiedMembership({
+      userId: user.id,
+      planId,
+      durationDays: 30,
+      expired: false,
+      trackMembership: (id) => createdMemberships.push(id),
+    });
+
+    const faceEmbedding = makeNormalizedEmbedding(202);
+    const regFace = await api
+      .post('/api/access/register-face')
+      .set(manager.headers)
+      .send({ userId: user.id, embedding: faceEmbedding });
+    expect(regFace.status).toBe(200);
+
+    const capacityBefore = await getCapacityStatus();
+    const res = await api
+      .post('/api/access/validate')
+      .set(manager.headers)
+      .send({ faceEmbedding });
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.status).toBe('GRANTED');
+    expect(res.body.client?.id).toBe(user.id);
+    expect(res.body.membership?.id).toBe(membershipId);
+    expect(res.body.attendance?.entryMethod).toBe('facial');
+    if (res.body.attendance?.id) {
+      createdAttendanceIds.push(res.body.attendance.id);
+    }
+
+    const capacityAfter = await getCapacityStatus();
+    expect(capacityAfter.currentOccupancy).toBe(capacityBefore.currentOccupancy + 1);
+  });
+
+  it('CP-03: Documento vacío o sin cliente asociado ("12345678") no permite el acceso y muestra mensaje', async () => {
+    const manager = await getManagerAuth();
+    await cleanupUserByDocument('dni', '12345678');
+
+    const parsedEmpty = validateAccessSchema.safeParse({
+      tipo_documento: 'dni',
+      numero_documento: '',
+    });
+    expect(parsedEmpty.success).toBe(false);
+
+    const emptyDocRes = await api
+      .post('/api/access/validate')
+      .set(manager.headers)
+      .send({ tipo_documento: 'dni', numero_documento: '' });
+    expect(emptyDocRes.status).toBe(400);
+
+    const unknownDocRes = await api
+      .post('/api/access/validate')
+      .set(manager.headers)
+      .send({ tipo_documento: 'dni', numero_documento: '12345678' });
+    expect(unknownDocRes.status).toBe(404);
+    expect(unknownDocRes.body.success).toBe(false);
+    expect(unknownDocRes.body.code).toBe('USER_NOT_FOUND');
+    expect(unknownDocRes.body.error).toBeTruthy();
+  });
+
+  it('CP-04: Cliente ("70123456") con membresía vencida o inactiva es denegado sin registrar asistencia', async () => {
+    const manager = await getManagerAuth();
+
+    const user = await createSpecifiedClient({
+      firstName: 'Luis',
+      lastName: 'Rojas Díaz',
+      tipoDocumento: 'dni',
+      numeroDocumento: '70123456',
+      email: 'luis.rojas.cp04@example.com',
+      phone: '987654321',
+      trackUser: (u) => createdUsers.push(u),
+    });
+
+    const planId = await createSpecifiedPlan({
+      description: 'Plan mensual vencido para prueba de validación',
+      price: 80.0,
+      durationDays: 30,
+      trackPlan: (id) => createdPlans.push(id),
+    });
+
+    await createSpecifiedMembership({
+      userId: user.id,
+      planId,
+      durationDays: 30,
+      expired: true,
+      trackMembership: (id) => createdMemberships.push(id),
+    });
+
+    const statsBefore = await getTodayAttendanceStats();
+    const res = await api
+      .post('/api/access/validate')
+      .set(manager.headers)
+      .send({
+        tipo_documento: 'dni',
+        numero_documento: '70123456',
+      });
+
+    expect(res.status).toBe(403);
+    expect(res.body.success).toBe(false);
+    expect(res.body.status).toBe('DENIED');
+    expect(res.body.code).toBe('NO_ACTIVE_MEMBERSHIP');
+
+    const statsAfter = await getTodayAttendanceStats();
+    expect(statsAfter.total_visits).toBe(statsBefore.total_visits);
+  });
+
+  it('CP-05: Rostro no registrado o no coincidente deniega el acceso con mensaje', async () => {
+    const manager = await getManagerAuth();
+
+    const user = await createSpecifiedClient({
+      firstName: 'Ana',
+      lastName: 'Torres Vega',
+      tipoDocumento: 'dni',
+      numeroDocumento: '71234567',
+      email: 'ana.torres.cp05@example.com',
+      phone: '987654322',
+      trackUser: (u) => createdUsers.push(u),
+    });
+
+    const planId = await createSpecifiedPlan({
+      description: 'Plan mensual activo',
+      price: 80.0,
+      durationDays: 30,
+      trackPlan: (id) => createdPlans.push(id),
+    });
+
+    await createSpecifiedMembership({
+      userId: user.id,
+      planId,
+      durationDays: 30,
+      expired: false,
+      trackMembership: (id) => createdMemberships.push(id),
+    });
+
+    const registeredEmbedding = makeNormalizedEmbedding(303);
+    const regRes = await api
+      .post('/api/access/register-face')
+      .set(manager.headers)
+      .send({ userId: user.id, embedding: registeredEmbedding });
+    expect(regRes.status).toBe(200);
+
+    const nonMatchingEmbedding = makeEmbeddingWithSimilarity(registeredEmbedding, 0.3);
+    const validateRes = await api
+      .post('/api/access/validate')
+      .set(manager.headers)
+      .send({ faceEmbedding: nonMatchingEmbedding });
+
+    expect(validateRes.status).toBe(404);
+    expect(validateRes.body.success).toBe(false);
+    expect(validateRes.body.code).toBe('FACE_NOT_RECOGNIZED');
+    expect(validateRes.body.error).toBeTruthy();
+  });
+
+  it('CP-06: Gimnasio con aforo completo deniega el ingreso por CAPACITY_REACHED y mantiene el aforo', async () => {
+    const manager = await getManagerAuth();
+
+    const occupantClient = await createSpecifiedClient({
+      firstName: 'Carlos',
+      lastName: 'Paredes Soto',
+      tipoDocumento: 'dni',
+      numeroDocumento: '72345678',
+      email: 'carlos.paredes.cp06@example.com',
+      phone: '987654323',
+      trackUser: (u) => createdUsers.push(u),
+    });
+
+    const incomingClient = await createSpecifiedClient({
+      firstName: 'Luis',
+      lastName: 'Rojas Díaz',
+      tipoDocumento: 'dni',
+      numeroDocumento: '70123456',
+      email: 'luis.rojas.cp06@example.com',
+      phone: '987654321',
+      trackUser: (u) => createdUsers.push(u),
+    });
+
+    const planId = await createSpecifiedPlan({
+      description: 'Plan mensual activo',
+      price: 80.0,
+      durationDays: 30,
+      trackPlan: (id) => createdPlans.push(id),
+    });
+
+    const occupantMembershipId = await createSpecifiedMembership({
+      userId: occupantClient.id,
+      planId,
+      durationDays: 30,
+      expired: false,
+      trackMembership: (id) => createdMemberships.push(id),
+    });
+
+    await createSpecifiedMembership({
+      userId: incomingClient.id,
+      planId,
+      durationDays: 30,
+      expired: false,
+      trackMembership: (id) => createdMemberships.push(id),
+    });
+
+    const openAttId = newId('att');
+    await insertAttendance({
+      id: openAttId,
+      userId: occupantClient.id,
+      membershipId: occupantMembershipId,
+      registeredBy: manager.user?.id || null,
+      entryMethod: 'acceso_manual',
+    });
+    createdAttendanceIds.push(openAttId);
+
+    originalMaxCapacity = await getMaxCapacity();
+    const occupancyNow = (await getCapacityStatus()).currentOccupancy;
+    await updateMaxCapacity(Math.max(1, occupancyNow));
+
+    const capacityBefore = await getCapacityStatus();
+    expect(capacityBefore.isFull).toBe(true);
+
+    const statsBefore = await getTodayAttendanceStats();
+    const res = await api
+      .post('/api/access/validate')
+      .set(manager.headers)
+      .send({
+        tipo_documento: 'dni',
+        numero_documento: '70123456',
+      });
+
+    expect(res.status).toBe(409);
+    expect(res.body.success).toBe(false);
+    expect(res.body.status).toBe('DENIED');
+    expect(res.body.code).toBe('CAPACITY_REACHED');
+
+    const statsAfter = await getTodayAttendanceStats();
+    expect(statsAfter.total_visits).toBe(statsBefore.total_visits);
+
+    const capacityAfter = await getCapacityStatus();
+    expect(capacityAfter.currentOccupancy).toBe(capacityBefore.currentOccupancy);
+  });
+
+  it('CP-07: Cliente ("70123456") con asistencia abierta sin salida registrada no puede ingresar nuevamente', async () => {
+    const manager = await getManagerAuth();
+
+    const user = await createSpecifiedClient({
+      firstName: 'Luis',
+      lastName: 'Rojas Díaz',
+      tipoDocumento: 'dni',
+      numeroDocumento: '70123456',
+      email: 'luis.rojas.cp07@example.com',
+      phone: '987654321',
+      trackUser: (u) => createdUsers.push(u),
+    });
+
+    const planId = await createSpecifiedPlan({
+      description: 'Plan mensual activo',
+      price: 80.0,
+      durationDays: 30,
+      trackPlan: (id) => createdPlans.push(id),
+    });
+
+    const membershipId = await createSpecifiedMembership({
+      userId: user.id,
+      planId,
+      durationDays: 30,
+      expired: false,
+      trackMembership: (id) => createdMemberships.push(id),
+    });
+
+    const openAttId = newId('att');
+    await insertAttendance({
+      id: openAttId,
+      userId: user.id,
+      membershipId,
+      registeredBy: manager.user?.id || null,
+      entryMethod: 'acceso_manual',
+    });
+    createdAttendanceIds.push(openAttId);
+
+    const statsBefore = await getTodayAttendanceStats();
+    const capacityBefore = await getCapacityStatus();
+
+    const res = await api
+      .post('/api/access/validate')
+      .set(manager.headers)
+      .send({
+        tipo_documento: 'dni',
+        numero_documento: '70123456',
+      });
+
+    expect(res.status).toBe(409);
+    expect(res.body.success).toBe(false);
+    expect(res.body.status).toBe('DENIED');
+    expect(res.body.code).toBe('ALREADY_INSIDE');
+    expect(res.body.error).toBeTruthy();
+
+    const statsAfter = await getTodayAttendanceStats();
+    expect(statsAfter.total_visits).toBe(statsBefore.total_visits);
+
+    const capacityAfter = await getCapacityStatus();
+    expect(capacityAfter.currentOccupancy).toBe(capacityBefore.currentOccupancy);
+
+    await registerExitOnAttendance({
+      attendanceId: openAttId,
+      exitRegisteredBy: manager.user?.id || null,
+      exitMethod: 'acceso_manual',
+    });
+  });
+});

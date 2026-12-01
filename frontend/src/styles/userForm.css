@@ -7,11 +7,13 @@
 
 .user-form .form-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 1rem;
 }
 
 .user-form .form-row > .form-group {
-  flex: 1;
+  flex: 1 1 150px;
+  min-width: 0;
 }
 
 .user-form .form-group {
@@ -28,6 +30,8 @@
 
 .user-form .form-group input,
 .user-form .form-group select {
+  width: 100%;
+  box-sizing: border-box;
   padding: 0.625rem 0.875rem;
   border-radius: 8px;
   border: 1px solid #d1d5db;

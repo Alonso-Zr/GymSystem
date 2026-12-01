@@ -62,6 +62,7 @@ export const buildSchema = async ({ closePool = true, cleanAuth = true } = {}) =
       DROP TABLE IF EXISTS class_catalog CASCADE;
       DROP TABLE IF EXISTS trainer_profiles CASCADE;
       DROP TABLE IF EXISTS client_facials CASCADE;
+      DROP TABLE IF EXISTS gym_settings CASCADE;
       DROP TABLE IF EXISTS invoices CASCADE;
       DROP TABLE IF EXISTS attendances CASCADE;
       DROP TABLE IF EXISTS payments CASCADE;

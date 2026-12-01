@@ -10,15 +10,22 @@ export const canManageUser = (actor, target) => {
 
 // Which fields can the actor change on this user?
 export const editableFields = (actor, target) => {
-  const fields = ['first_name', 'last_name', 'phone', 'date_of_birth'];
   const isSelf = actor.id === target.id;
+
+  if (target.role === ROLES.CLIENT && !isSelf) {
+    // Only the client themselves can edit their personal info;
+    // managers may still suspend/reactivate an account via is_active.
+    return actor.role === ROLES.MANAGER ? ['is_active'] : [];
+  }
+
+  const fields = ['first_name', 'last_name', 'phone', 'date_of_birth'];
 
   if (actor.role === ROLES.MANAGER) {
     fields.push('tipo_documento', 'numero_documento');
     if (target.role === ROLES.TRAINER) fields.push('specialty');
     if (!isSelf) fields.push('role', 'is_active'); // a manager can't demote or deactivate themselves
   } else if (actor.role === ROLES.RECEPTIONIST && !isSelf) {
-    fields.push('tipo_documento', 'numero_documento'); // only reachable on clients, canManageUser already filtered
+    fields.push('tipo_documento', 'numero_documento');
   }
 
   return fields;

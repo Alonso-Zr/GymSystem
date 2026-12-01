@@ -1,5 +1,6 @@
-import { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { authApi } from '../api/authApi';
+import { SESSION_REJECTED } from '../api/client';
 import { setTokenCookie, getTokenCookie, removeTokenCookie } from '../utils/cookies';
 
 const AuthContext = createContext(null);
@@ -11,6 +12,18 @@ export function AuthProvider({ children }) {
   });
   const [token, setToken] = useState(() => getTokenCookie());
   const [loading, setLoading] = useState(true);
+
+  const logout = useCallback(() => {
+    removeTokenCookie();
+    localStorage.removeItem('user');
+    setUser(null);
+    setToken(null);
+  }, []);
+
+  useEffect(() => {
+    window.addEventListener(SESSION_REJECTED, logout);
+    return () => window.removeEventListener(SESSION_REJECTED, logout);
+  }, [logout]);
 
   useEffect(() => {
     const checkSession = async () => {
@@ -52,13 +65,6 @@ export function AuthProvider({ children }) {
       localStorage.setItem('user', JSON.stringify(response.user));
     }
     return response.user;
-  };
-
-  const logout = () => {
-    removeTokenCookie();
-    localStorage.removeItem('user');
-    setUser(null);
-    setToken(null);
   };
 
   const updateUserProfile = (updatedUserData) => {

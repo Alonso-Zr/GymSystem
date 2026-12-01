@@ -12,6 +12,7 @@ export default function PlanModal({
   onPlanDeleted,
 }) {
   const isEditing = Boolean(plan);
+  const hasActiveEnrollments = isEditing && Number(plan?.active_enrollments_count || 0) > 0;
 
   const [formData, setFormData] = useState({
     name: '',
@@ -190,6 +191,22 @@ export default function PlanModal({
             </div>
           )}
 
+          {hasActiveEnrollments && (
+            <div
+              className="form-alert"
+              style={{
+                backgroundColor: '#fef3c7',
+                border: '1px solid #f59e0b',
+                color: '#92400e',
+                padding: '10px 12px',
+                borderRadius: '8px',
+                fontSize: '0.84rem',
+              }}
+            >
+              Este plan tiene {plan.active_enrollments_count} cliente(s) con membresía activa. No se pueden modificar sus condiciones, solo activarlo o desactivarlo.
+            </div>
+          )}
+
           {/* Nombre */}
           <div className="form-group">
             <label htmlFor="name">Nombre del Plan *</label>
@@ -200,7 +217,7 @@ export default function PlanModal({
               placeholder="Ej. Plan Mensual VIP"
               value={formData.name}
               onChange={handleChange}
-              disabled={loading}
+              disabled={loading || hasActiveEnrollments}
               className={errors.name ? 'input-error' : ''}
             />
             {errors.name && <span className="error-text">{errors.name}</span>}
@@ -216,7 +233,7 @@ export default function PlanModal({
               placeholder="Detalle de beneficios incluidos en el plan..."
               value={formData.description}
               onChange={handleChange}
-              disabled={loading}
+              disabled={loading || hasActiveEnrollments}
               className={errors.description ? 'input-error' : ''}
             />
             {errors.description && <span className="error-text">{errors.description}</span>}
@@ -235,7 +252,7 @@ export default function PlanModal({
                 placeholder="Ej. 90"
                 value={formData.price}
                 onChange={handleChange}
-                disabled={loading}
+                disabled={loading || hasActiveEnrollments}
                 className={errors.price ? 'input-error' : ''}
               />
               {errors.price && <span className="error-text">{errors.price}</span>}
@@ -252,7 +269,7 @@ export default function PlanModal({
                 placeholder="Ej. 30"
                 value={formData.duration_days}
                 onChange={handleChange}
-                disabled={loading}
+                disabled={loading || hasActiveEnrollments}
                 className={errors.duration_days ? 'input-error' : ''}
               />
               {errors.duration_days && <span className="error-text">{errors.duration_days}</span>}
@@ -273,7 +290,7 @@ export default function PlanModal({
                   <button
                     key={opt.value}
                     type="button"
-                    disabled={loading}
+                    disabled={loading || hasActiveEnrollments}
                     onClick={() => setFormData((prev) => ({ ...prev, nivel_clases: opt.value }))}
                     style={{
                       textAlign: 'left',
@@ -282,7 +299,8 @@ export default function PlanModal({
                       border: isSelected ? '1.5px solid #2563eb' : '1px solid #cbd5e1',
                       backgroundColor: isSelected ? '#eff6ff' : '#ffffff',
                       color: isSelected ? '#1d4ed8' : '#334155',
-                      cursor: loading ? 'not-allowed' : 'pointer',
+                      cursor: loading || hasActiveEnrollments ? 'not-allowed' : 'pointer',
+                      opacity: hasActiveEnrollments && !isSelected ? 0.6 : 1,
                     }}
                   >
                     <div style={{ fontSize: '0.82rem', fontWeight: 700 }}>{opt.title}</div>

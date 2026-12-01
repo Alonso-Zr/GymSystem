@@ -8,6 +8,7 @@ export const PATHS = {
   USERS: '/users',
   INICIO: '/inicio',
   CLIENTS: '/clientes',
+  CASH_CHARGE: '/cobro-efectivo',
   TRAINERS: '/entrenadores',
   MEMBERSHIPS: '/membresias',
   CLASSES: '/clases',

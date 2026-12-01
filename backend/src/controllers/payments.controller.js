@@ -387,8 +387,8 @@ export const processCashCharge = async (req, res) => {
   const staffUser = req.user;
   const { client_id, plan_id, billing_details } = req.body;
 
-  if (staffUser.role !== ROLES.MANAGER && staffUser.role !== ROLES.RECEPTIONIST) {
-    return res.status(403).json({ error: 'Solo el personal de recepción o gerencia puede registrar cobros en efectivo' });
+  if (staffUser.role !== ROLES.RECEPTIONIST) {
+    return res.status(403).json({ error: 'Solo la recepcionista puede registrar cobros en efectivo' });
   }
 
   const client = await findUserById(client_id);

@@ -7,7 +7,7 @@ import Loader from '../../components/common/Loader';
 import DashboardLayout from '../../components/layout/DashboardLayout';
 import '../../styles/controlFacial.css';
 
-const humanConfig = {
+const baseHumanConfig = {
     backend: 'webgl',
     modelBasePath: '/models',
     face: {
@@ -18,7 +18,6 @@ const humanConfig = {
     body: { enabled: false },
     hand: { enabled: false },
 };
-const human = new Human(humanConfig);
 
 const REQUIRED_STABLE_FRAMES = 3;
 const MIN_FACE_SCORE = 0.65;
@@ -120,9 +119,23 @@ export default function ControlFacial() {
     const isDetectingFrameRef = useRef(false);
     const stableSamplesRef = useRef([]);
 
-    // Pre-cargar y pre-calentar modelos de IA en GPU al montar la vista
+    const humanRef = useRef(null);
+    const isReinitializingRef = useRef(false);
+
+    const setupEngine = async (forceWasm = false) => {
+        const cfg = forceWasm ? { ...baseHumanConfig, backend: 'wasm' } : baseHumanConfig;
+        const instance = new Human(cfg);
+        await instance.load();
+        await instance.warmup();
+        humanRef.current = instance;
+        return instance;
+    };
+
+    // Pre-cargar y pre-calentar modelos de IA en GPU (con respaldo WASM) al montar la vista
     useEffect(() => {
-        human.load().then(() => human.warmup()).catch((e) => console.warn('[ControlFacial] Pre-warmup:', e));
+        setupEngine(false)
+            .catch(() => setupEngine(true))
+            .catch((e) => console.warn('[ControlFacial] Pre-warmup:', e));
     }, []);
 
     useEffect(() => {
@@ -186,7 +199,7 @@ export default function ControlFacial() {
     const formatDocumentDisplay = (tipo, numero) => {
         if (!tipo) return numero || 'N/A';
         const cleanTipo = tipo.toLowerCase().trim();
-        let label = 'DOC';
+        let label;
 
         if (cleanTipo === 'dni') label = 'DNI';
         else if (cleanTipo === 'carnet_extranjeria' || cleanTipo === 'ce') label = 'C.E.';
@@ -223,6 +236,8 @@ export default function ControlFacial() {
             if (
                 !isScanningRef.current ||
                 isDetectingFrameRef.current ||
+                isReinitializingRef.current ||
+                !humanRef.current ||
                 !videoRef.current ||
                 videoRef.current.paused ||
                 videoRef.current.ended ||
@@ -236,7 +251,7 @@ export default function ControlFacial() {
                 const videoEl = videoRef.current;
                 const vw = videoEl.videoWidth || 640;
                 const vh = videoEl.videoHeight || 480;
-                const result = await human.detect(videoEl);
+                const result = await humanRef.current.detect(videoEl);
 
                 if (!isScanningRef.current) return;
 
@@ -285,7 +300,25 @@ export default function ControlFacial() {
                     await processAndSaveFace(client, finalEmbedding);
                 }
             } catch (err) {
+                const msg = String(err?.message || '');
+                if (msg.includes('fenceSync') || msg.toLowerCase().includes('webgl')) {
+                    console.warn('[ControlFacial] Contexto WebGL perdido, reiniciando motor en WASM...');
+                    stableSamplesRef.current = [];
+                    isReinitializingRef.current = true;
+                    setScanStatus('Reiniciando motor gráfico...');
+                    try {
+                        await setupEngine(true);
+                        setScanStatus('Alinea tu rostro al frente a una distancia media...');
+                    } catch (reinitErr) {
+                        console.error('[ControlFacial] Error al reiniciar motor:', reinitErr);
+                        setScanStatus('Error en detección facial. Recarga la página.');
+                    } finally {
+                        isReinitializingRef.current = false;
+                    }
+                    return;
+                }
                 console.error('Error durante detección facial:', err);
+                setScanStatus('Error en detección facial. Mantén el rostro visible.');
             } finally {
                 isDetectingFrameRef.current = false;
             }
@@ -303,8 +336,18 @@ export default function ControlFacial() {
         isScanningRef.current = true;
 
         try {
-            await human.load();
-            await human.warmup();
+            if (!humanRef.current) {
+                try {
+                    await setupEngine(false);
+                } catch (gpuErr) {
+                    console.warn('[ControlFacial] Falló WebGL al iniciar, cambiando a WASM:', gpuErr);
+                    setScanStatus('Optimizando motor de IA en modo compatible...');
+                    await setupEngine(true);
+                }
+            }
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                throw new Error('El navegador no soporta acceso a la cámara (requiere HTTPS o localhost).');
+            }
             streamRef.current = await navigator.mediaDevices.getUserMedia({
                 video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
             });

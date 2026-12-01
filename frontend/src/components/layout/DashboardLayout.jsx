@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { membershipsApi } from '../../api/membershipsApi';
 import { useAuth } from '../../context/AuthContext';
 import { PATHS } from '../../routes/paths';
 import '../../styles/users.css';
@@ -12,7 +13,35 @@ export default function DashboardLayout({ title, children }) {
   const location = useLocation();
 
   const [showTrainerQrModal, setShowTrainerQrModal] = useState(false);
-  const [showScannerModal, setShowScannerModal] = useState(false);
+  const [hasActiveMembership, setHasActiveMembership] = useState(false);
+  const [hasAnyMembership, setHasAnyMembership] = useState(false);
+
+  useEffect(() => {
+    if (user?.role !== 'CLIENT') {
+      setHasActiveMembership(false);
+      setHasAnyMembership(false);
+      return;
+    }
+
+    let cancelled = false;
+    membershipsApi
+      .getMyMemberships()
+      .then((res) => {
+        if (cancelled) return;
+        const list = res?.memberships || [];
+        setHasAnyMembership(list.length > 0);
+        setHasActiveMembership(list.some((m) => m.status === 'ACTIVE'));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setHasAnyMembership(false);
+        setHasActiveMembership(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, user?.role]);
 
   const navItems = [
     {
@@ -72,6 +101,18 @@ export default function DashboardLayout({ title, children }) {
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
           <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
           <circle cx="12" cy="7" r="4"></circle>
+        </svg>
+      ),
+    },
+    {
+      name: 'Cobro en Efectivo',
+      path: PATHS.CASH_CHARGE,
+      roles: ['RECEPTIONIST'],
+      icon: (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <rect x="2" y="6" width="20" height="12" rx="2"></rect>
+          <circle cx="12" cy="12" r="2"></circle>
+          <path d="M6 12h.01M18 12h.01"></path>
         </svg>
       ),
     },
@@ -198,9 +239,14 @@ export default function DashboardLayout({ title, children }) {
     },
   ];
 
-  const visibleNavItems = navItems.filter((item) =>
-    user?.role ? item.roles.includes(user.role) : false
-  );
+  const visibleNavItems = navItems.filter((item) => {
+    if (!user?.role || !item.roles.includes(user.role)) return false;
+    if (user.role === 'CLIENT') {
+      if (item.path === PATHS.CLASSES && !hasActiveMembership) return false;
+      if (item.path === PATHS.ATTENDANCES && !hasAnyMembership) return false;
+    }
+    return true;
+  });
 
   const qrIcon = (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -213,7 +259,7 @@ export default function DashboardLayout({ title, children }) {
 
   const brandHomePath =
     user?.role === 'MANAGER'
-      ? PATHS.USERS
+      ? PATHS.STATS
       : user?.role === 'RECEPTIONIST'
         ? PATHS.CLIENTS
         : PATHS.INICIO;
@@ -245,7 +291,7 @@ export default function DashboardLayout({ title, children }) {
             );
           })}
 
-          {user?.role === 'CLIENT' && (
+          {user?.role === 'CLIENT' && hasActiveMembership && (
             <button
               type="button"
               className="nav-item"
@@ -286,7 +332,7 @@ export default function DashboardLayout({ title, children }) {
         {children}
       </main>
 
-      {user?.role === 'CLIENT' && (
+      {user?.role === 'CLIENT' && hasActiveMembership && (
         <ClientTrainerQrModal
           isOpen={showTrainerQrModal}
           onClose={() => setShowTrainerQrModal(false)}

@@ -788,6 +788,36 @@ describe('HU-007 - Consultar y filtrar clientes', () => {
 
     });
 
+    it('HU-007-CP-23: Impide al gerente y al recepcionista editar datos personales, rol, correo o contraseña de un cliente', async () => {
+      const targetId = juan.usuario.id;
+
+for (const actor of [gerente, recepcionista]) {
+        const resData = await api
+          .patch(`${rutaUsuarios}/${targetId}`)
+          .set(actor.headers)
+          .send({ first_name: 'Editado', phone: '911223344' });
+        expect(resData.status).toBe(403);
+
+        const resRole = await api
+          .patch(`${rutaUsuarios}/${targetId}`)
+          .set(actor.headers)
+          .send({ role: 'RECEPTIONIST' });
+        expect(resRole.status).toBe(403);
+
+        const resEmail = await api
+          .patch(`${rutaUsuarios}/${targetId}/email`)
+          .set(actor.headers)
+          .send({ email: `blocked_${Date.now()}@gymtest.com` });
+        expect(resEmail.status).toBe(403);
+
+        const resPass = await api
+          .patch(`${rutaUsuarios}/${targetId}/password`)
+          .set(actor.headers)
+          .send({ new_password: 'NewPassword123!' });
+        expect(resPass.status).toBe(403);
+      }
+    });
+
   });
 
 });
