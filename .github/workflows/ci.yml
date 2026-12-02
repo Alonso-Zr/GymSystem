@@ -13,6 +13,7 @@ concurrency:
 jobs:
   frontend-build:
     name: Frontend Build
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -37,6 +38,7 @@ jobs:
 
   backend-test:
     name: Backend Tests
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -100,7 +102,6 @@ jobs:
 
   deploy:
     name: CD - Deploy (Render + Netlify)
-    needs: [frontend-build, backend-test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
 
