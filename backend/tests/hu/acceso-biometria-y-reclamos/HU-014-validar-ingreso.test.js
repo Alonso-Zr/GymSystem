@@ -245,7 +245,38 @@ async function createSpecifiedMembership({
   return membershipId;
 }
 
-describe('HU-014 - Validar ingreso al gimnasio (CP-01 a CP-07)', () => {
+async function createActiveClient({
+  firstName,
+  lastName,
+  tipoDocumento,
+  numeroDocumento,
+  email,
+  trackUser,
+  trackPlan,
+  trackMembership,
+}) {
+  const user = await createSpecifiedClient({
+    firstName,
+    lastName,
+    tipoDocumento,
+    numeroDocumento,
+    email,
+    trackUser,
+  });
+  const planId = await createSpecifiedPlan({
+    description: 'Plan mensual activo',
+    trackPlan,
+  });
+  const membershipId = await createSpecifiedMembership({
+    userId: user.id,
+    planId,
+    trackMembership,
+  });
+
+  return { user, planId, membershipId };
+}
+
+describe('HU-014 - Validar ingreso al gimnasio (CP-01 a CP-12)', () => {
   const createdUsers = [];
   const createdMemberships = [];
   const createdPlans = [];
@@ -279,7 +310,7 @@ describe('HU-014 - Validar ingreso al gimnasio (CP-01 a CP-07)', () => {
     await closeDb();
   });
 
-  it('CP-01: Ingreso válido por documento autoriza acceso, registra asistencia y actualiza aforo', async () => {
+  it('CP-01: Ingreso válido por DNI', async () => {
     const manager = await getManagerAuth();
 
     const user = await createSpecifiedClient({
@@ -324,6 +355,7 @@ describe('HU-014 - Validar ingreso al gimnasio (CP-01 a CP-07)', () => {
     expect(res.body.client?.id).toBe(user.id);
     expect(res.body.client?.numero_documento).toBe('70123456');
     expect(res.body.membership?.id).toBe(membershipId);
+    expect(res.body.attendance?.id).toBeTruthy();
     expect(res.body.attendance?.entryMethod).toBe('acceso_manual');
     if (res.body.attendance?.id) {
       createdAttendanceIds.push(res.body.attendance.id);
@@ -336,7 +368,91 @@ describe('HU-014 - Validar ingreso al gimnasio (CP-01 a CP-07)', () => {
     expect(capacityAfter.currentOccupancy).toBe(capacityBefore.currentOccupancy + 1);
   });
 
-  it('CP-02: Ingreso válido por reconocimiento facial identifica cliente y registra asistencia', async () => {
+  it('CP-02: Ingreso válido por Carné de Extranjería', async () => {
+    const manager = await getManagerAuth();
+    const { user, membershipId } = await createActiveClient({
+      firstName: 'Sofía',
+      lastName: 'Mendoza Gil',
+      tipoDocumento: 'carnet_extranjeria',
+      numeroDocumento: '001234567',
+      email: 'sofia.mendoza.cp02@example.com',
+      trackUser: (u) => createdUsers.push(u),
+      trackPlan: (id) => createdPlans.push(id),
+      trackMembership: (id) => createdMemberships.push(id),
+    });
+
+    const statsBefore = await getTodayAttendanceStats();
+    const capacityBefore = await getCapacityStatus();
+    const res = await api
+      .post('/api/access/validate')
+      .set(manager.headers)
+      .send({
+        tipo_documento: 'carnet_extranjeria',
+        numero_documento: '001234567',
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.status).toBe('GRANTED');
+    expect(res.body.client?.id).toBe(user.id);
+    expect(res.body.client?.tipo_documento).toBe('carnet_extranjeria');
+    expect(res.body.client?.numero_documento).toBe('001234567');
+    expect(res.body.membership?.id).toBe(membershipId);
+    expect(res.body.attendance?.id).toBeTruthy();
+    expect(res.body.attendance?.entryMethod).toBe('acceso_manual');
+    if (res.body.attendance?.id) {
+      createdAttendanceIds.push(res.body.attendance.id);
+    }
+
+    const statsAfter = await getTodayAttendanceStats();
+    expect(statsAfter.total_visits).toBe(statsBefore.total_visits + 1);
+    const capacityAfter = await getCapacityStatus();
+    expect(capacityAfter.currentOccupancy).toBe(capacityBefore.currentOccupancy + 1);
+  });
+
+  it('CP-03: Ingreso válido por Pasaporte', async () => {
+    const manager = await getManagerAuth();
+    const { user, membershipId } = await createActiveClient({
+      firstName: 'Lucas',
+      lastName: 'Paz Ríos',
+      tipoDocumento: 'pasaporte',
+      numeroDocumento: 'A12345678',
+      email: 'lucas.paz.cp03@example.com',
+      trackUser: (u) => createdUsers.push(u),
+      trackPlan: (id) => createdPlans.push(id),
+      trackMembership: (id) => createdMemberships.push(id),
+    });
+
+    const statsBefore = await getTodayAttendanceStats();
+    const capacityBefore = await getCapacityStatus();
+    const res = await api
+      .post('/api/access/validate')
+      .set(manager.headers)
+      .send({
+        tipo_documento: 'pasaporte',
+        numero_documento: 'A12345678',
+      });
+
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(res.body.status).toBe('GRANTED');
+    expect(res.body.client?.id).toBe(user.id);
+    expect(res.body.client?.tipo_documento).toBe('pasaporte');
+    expect(res.body.client?.numero_documento).toBe('A12345678');
+    expect(res.body.membership?.id).toBe(membershipId);
+    expect(res.body.attendance?.id).toBeTruthy();
+    expect(res.body.attendance?.entryMethod).toBe('acceso_manual');
+    if (res.body.attendance?.id) {
+      createdAttendanceIds.push(res.body.attendance.id);
+    }
+
+    const statsAfter = await getTodayAttendanceStats();
+    expect(statsAfter.total_visits).toBe(statsBefore.total_visits + 1);
+    const capacityAfter = await getCapacityStatus();
+    expect(capacityAfter.currentOccupancy).toBe(capacityBefore.currentOccupancy + 1);
+  });
+
+  it('CP-04: Ingreso válido por reconocimiento facial', async () => {
     const manager = await getManagerAuth();
 
     const user = await createSpecifiedClient({
@@ -371,6 +487,7 @@ describe('HU-014 - Validar ingreso al gimnasio (CP-01 a CP-07)', () => {
       .send({ userId: user.id, embedding: faceEmbedding });
     expect(regFace.status).toBe(200);
 
+    const statsBefore = await getTodayAttendanceStats();
     const capacityBefore = await getCapacityStatus();
     const res = await api
       .post('/api/access/validate')
@@ -382,18 +499,29 @@ describe('HU-014 - Validar ingreso al gimnasio (CP-01 a CP-07)', () => {
     expect(res.body.status).toBe('GRANTED');
     expect(res.body.client?.id).toBe(user.id);
     expect(res.body.membership?.id).toBe(membershipId);
+    expect(res.body.attendance?.id).toBeTruthy();
     expect(res.body.attendance?.entryMethod).toBe('facial');
     if (res.body.attendance?.id) {
       createdAttendanceIds.push(res.body.attendance.id);
     }
 
+    const statsAfter = await getTodayAttendanceStats();
+    expect(statsAfter.total_visits).toBe(statsBefore.total_visits + 1);
     const capacityAfter = await getCapacityStatus();
     expect(capacityAfter.currentOccupancy).toBe(capacityBefore.currentOccupancy + 1);
   });
 
-  it('CP-03: Documento vacío o sin cliente asociado ("12345678") no permite el acceso y muestra mensaje', async () => {
+  it('CP-05: Documento sin cliente asociado', async () => {
     const manager = await getManagerAuth();
-    await cleanupUserByDocument('dni', '12345678');
+    let unknownDocument;
+    do {
+      unknownDocument = String(10000000 + Math.floor(Math.random() * 90000000));
+      const { rows } = await pool.query(
+        'SELECT id FROM users WHERE tipo_documento = $1 AND numero_documento = $2',
+        ['dni', unknownDocument]
+      );
+      if (rows.length === 0) break;
+    } while (true);
 
     const parsedEmpty = validateAccessSchema.safeParse({
       tipo_documento: 'dni',
@@ -410,14 +538,14 @@ describe('HU-014 - Validar ingreso al gimnasio (CP-01 a CP-07)', () => {
     const unknownDocRes = await api
       .post('/api/access/validate')
       .set(manager.headers)
-      .send({ tipo_documento: 'dni', numero_documento: '12345678' });
+      .send({ tipo_documento: 'dni', numero_documento: unknownDocument });
     expect(unknownDocRes.status).toBe(404);
     expect(unknownDocRes.body.success).toBe(false);
     expect(unknownDocRes.body.code).toBe('USER_NOT_FOUND');
-    expect(unknownDocRes.body.error).toBeTruthy();
+    expect(unknownDocRes.body.error).toMatch(/no se encontró ningún usuario/i);
   });
 
-  it('CP-04: Cliente ("70123456") con membresía vencida o inactiva es denegado sin registrar asistencia', async () => {
+  it('CP-06: Cliente sin membresía vigente', async () => {
     const manager = await getManagerAuth();
 
     const user = await createSpecifiedClient({
@@ -463,7 +591,7 @@ describe('HU-014 - Validar ingreso al gimnasio (CP-01 a CP-07)', () => {
     expect(statsAfter.total_visits).toBe(statsBefore.total_visits);
   });
 
-  it('CP-05: Rostro no registrado o no coincidente deniega el acceso con mensaje', async () => {
+  it('CP-07: Rostro no registrado o no coincidente', async () => {
     const manager = await getManagerAuth();
 
     const user = await createSpecifiedClient({
@@ -507,10 +635,10 @@ describe('HU-014 - Validar ingreso al gimnasio (CP-01 a CP-07)', () => {
     expect(validateRes.status).toBe(404);
     expect(validateRes.body.success).toBe(false);
     expect(validateRes.body.code).toBe('FACE_NOT_RECOGNIZED');
-    expect(validateRes.body.error).toBeTruthy();
+    expect(validateRes.body.error).toMatch(/rostro no reconocido/i);
   });
 
-  it('CP-06: Gimnasio con aforo completo deniega el ingreso por CAPACITY_REACHED y mantiene el aforo', async () => {
+  it('CP-08: Gimnasio con aforo completo', async () => {
     const manager = await getManagerAuth();
 
     const occupantClient = await createSpecifiedClient({
@@ -586,6 +714,7 @@ describe('HU-014 - Validar ingreso al gimnasio (CP-01 a CP-07)', () => {
     expect(res.body.success).toBe(false);
     expect(res.body.status).toBe('DENIED');
     expect(res.body.code).toBe('CAPACITY_REACHED');
+    expect(res.body.error).toMatch(/aforo completo/i);
 
     const statsAfter = await getTodayAttendanceStats();
     expect(statsAfter.total_visits).toBe(statsBefore.total_visits);
@@ -594,7 +723,7 @@ describe('HU-014 - Validar ingreso al gimnasio (CP-01 a CP-07)', () => {
     expect(capacityAfter.currentOccupancy).toBe(capacityBefore.currentOccupancy);
   });
 
-  it('CP-07: Cliente ("70123456") con asistencia abierta sin salida registrada no puede ingresar nuevamente', async () => {
+  it('CP-09: Ingreso sin salida asociada por DNI', async () => {
     const manager = await getManagerAuth();
 
     const user = await createSpecifiedClient({
@@ -647,7 +776,7 @@ describe('HU-014 - Validar ingreso al gimnasio (CP-01 a CP-07)', () => {
     expect(res.body.success).toBe(false);
     expect(res.body.status).toBe('DENIED');
     expect(res.body.code).toBe('ALREADY_INSIDE');
-    expect(res.body.error).toBeTruthy();
+    expect(res.body.error).toMatch(/ingreso activo sin salida/i);
 
     const statsAfter = await getTodayAttendanceStats();
     expect(statsAfter.total_visits).toBe(statsBefore.total_visits);
@@ -660,5 +789,144 @@ describe('HU-014 - Validar ingreso al gimnasio (CP-01 a CP-07)', () => {
       exitRegisteredBy: manager.user?.id || null,
       exitMethod: 'acceso_manual',
     });
+  });
+
+  it('CP-10: Ingreso sin salida asociada por Carné de Extranjería', async () => {
+    const manager = await getManagerAuth();
+    const { user, membershipId } = await createActiveClient({
+      firstName: 'Sofía',
+      lastName: 'Mendoza Gil',
+      tipoDocumento: 'carnet_extranjeria',
+      numeroDocumento: '001234567',
+      email: 'sofia.mendoza.cp10@example.com',
+      trackUser: (u) => createdUsers.push(u),
+      trackPlan: (id) => createdPlans.push(id),
+      trackMembership: (id) => createdMemberships.push(id),
+    });
+
+    const openAttId = newId('att');
+    await insertAttendance({
+      id: openAttId,
+      userId: user.id,
+      membershipId,
+      registeredBy: manager.user?.id || null,
+      entryMethod: 'acceso_manual',
+    });
+    createdAttendanceIds.push(openAttId);
+
+    const statsBefore = await getTodayAttendanceStats();
+    const capacityBefore = await getCapacityStatus();
+    const res = await api
+      .post('/api/access/validate')
+      .set(manager.headers)
+      .send({
+        tipo_documento: 'carnet_extranjeria',
+        numero_documento: '001234567',
+      });
+
+    expect(res.status).toBe(409);
+    expect(res.body.success).toBe(false);
+    expect(res.body.status).toBe('DENIED');
+    expect(res.body.code).toBe('ALREADY_INSIDE');
+    expect(res.body.error).toMatch(/ingreso activo sin salida/i);
+
+    const statsAfter = await getTodayAttendanceStats();
+    expect(statsAfter.total_visits).toBe(statsBefore.total_visits);
+    const capacityAfter = await getCapacityStatus();
+    expect(capacityAfter.currentOccupancy).toBe(capacityBefore.currentOccupancy);
+  });
+
+  it('CP-11: Ingreso sin salida asociada por Pasaporte', async () => {
+    const manager = await getManagerAuth();
+    const { user, membershipId } = await createActiveClient({
+      firstName: 'Lucas',
+      lastName: 'Paz Ríos',
+      tipoDocumento: 'pasaporte',
+      numeroDocumento: 'A12345678',
+      email: 'lucas.paz.cp11@example.com',
+      trackUser: (u) => createdUsers.push(u),
+      trackPlan: (id) => createdPlans.push(id),
+      trackMembership: (id) => createdMemberships.push(id),
+    });
+
+    const openAttId = newId('att');
+    await insertAttendance({
+      id: openAttId,
+      userId: user.id,
+      membershipId,
+      registeredBy: manager.user?.id || null,
+      entryMethod: 'acceso_manual',
+    });
+    createdAttendanceIds.push(openAttId);
+
+    const statsBefore = await getTodayAttendanceStats();
+    const capacityBefore = await getCapacityStatus();
+    const res = await api
+      .post('/api/access/validate')
+      .set(manager.headers)
+      .send({
+        tipo_documento: 'pasaporte',
+        numero_documento: 'A12345678',
+      });
+
+    expect(res.status).toBe(409);
+    expect(res.body.success).toBe(false);
+    expect(res.body.status).toBe('DENIED');
+    expect(res.body.code).toBe('ALREADY_INSIDE');
+    expect(res.body.error).toMatch(/ingreso activo sin salida/i);
+
+    const statsAfter = await getTodayAttendanceStats();
+    expect(statsAfter.total_visits).toBe(statsBefore.total_visits);
+    const capacityAfter = await getCapacityStatus();
+    expect(capacityAfter.currentOccupancy).toBe(capacityBefore.currentOccupancy);
+  });
+
+  it('CP-12: Ingreso sin salida asociada por reconocimiento facial', async () => {
+    const manager = await getManagerAuth();
+    const { user, membershipId } = await createActiveClient({
+      firstName: 'Ana',
+      lastName: 'Torres Vega',
+      tipoDocumento: 'dni',
+      numeroDocumento: '71234567',
+      email: 'ana.torres.cp12@example.com',
+      trackUser: (u) => createdUsers.push(u),
+      trackPlan: (id) => createdPlans.push(id),
+      trackMembership: (id) => createdMemberships.push(id),
+    });
+
+    const faceEmbedding = makeNormalizedEmbedding(1212);
+    const regFace = await api
+      .post('/api/access/register-face')
+      .set(manager.headers)
+      .send({ userId: user.id, embedding: faceEmbedding });
+    expect(regFace.status).toBe(200);
+
+    const openAttId = newId('att');
+    await insertAttendance({
+      id: openAttId,
+      userId: user.id,
+      membershipId,
+      registeredBy: manager.user?.id || null,
+      entryMethod: 'facial',
+    });
+    createdAttendanceIds.push(openAttId);
+
+    const statsBefore = await getTodayAttendanceStats();
+    const capacityBefore = await getCapacityStatus();
+    const res = await api
+      .post('/api/access/validate')
+      .set(manager.headers)
+      .send({ faceEmbedding });
+
+    expect(res.status).toBe(409);
+    expect(res.body.success).toBe(false);
+    expect(res.body.status).toBe('DENIED');
+    expect(res.body.code).toBe('ALREADY_INSIDE');
+    expect(res.body.error).toMatch(/ingreso activo sin salida/i);
+
+    const statsAfter = await getTodayAttendanceStats();
+    expect(statsAfter.total_visits).toBe(statsBefore.total_visits);
+    const capacityAfter = await getCapacityStatus();
+    expect(capacityAfter.currentOccupancy).toBe(capacityBefore.currentOccupancy);
   });
 });

@@ -23,7 +23,7 @@ describe('HU-002 - Iniciar y cerrar sesión (API)', () => {
     await closeDb();
   });
 
-  it('CP-01: Inicio de sesión con credenciales válidas devuelve sesión completa y perfil', async () => {
+  it('CP-01: Credenciales válidas', async () => {
     const res = await api
       .post('/api/auth/login')
       .send({ email: client.email, password: client.password });
@@ -45,7 +45,7 @@ describe('HU-002 - Iniciar y cerrar sesión (API)', () => {
     ).toBe(true);
   });
 
-  it('CP-02: El correo no distingue mayúsculas ni espacios exteriores (RN-02)', async () => {
+  it('CP-02: Correo con otra capitalización', async () => {
     const res = await api
       .post('/api/auth/login')
       .send({ email: `  ${client.email.toUpperCase()}  `, password: client.password });
@@ -54,7 +54,7 @@ describe('HU-002 - Iniciar y cerrar sesión (API)', () => {
     expect(res.body.user.id).toBe(client.user.id);
   });
 
-  it('CP-03: Contraseña incorrecta y correo inexistente producen el mismo rechazo (401)', async () => {
+  it('CP-03: Credenciales incorrectas', async () => {
     const wrongPassword = await api
       .post('/api/auth/login')
       .send({ email: client.email, password: 'ContraseñaIncorrecta99' });
@@ -70,7 +70,7 @@ describe('HU-002 - Iniciar y cerrar sesión (API)', () => {
     expect(wrongPassword.body.access_token).toBeUndefined();
   });
 
-  it('CP-04: Correo o contraseña vacíos o con formato inválido impiden el inicio de sesión (400)', async () => {
+  it('CP-04: Datos vacíos o inválidos', async () => {
     const empty = await api.post('/api/auth/login').send({});
     expect(empty.status).toBe(400);
 
@@ -86,7 +86,7 @@ describe('HU-002 - Iniciar y cerrar sesión (API)', () => {
     expect(badEmail.status).toBe(400);
   });
 
-  it('CP-05: Una cuenta desactivada no puede iniciar sesión ni usar su token (403)', async () => {
+  it('CP-05: Cuenta desactivada', async () => {
     const manager = await getManagerAuth();
     const victim = await createTestClientUser();
     extraUserIds.push(victim.user.id);
@@ -119,7 +119,7 @@ describe('HU-002 - Iniciar y cerrar sesión (API)', () => {
     expect(loginAgain.status).toBe(200);
   });
 
-  it('CP-06: GET /auth/me devuelve el usuario de la sesión y exige un token válido', async () => {
+  it('CP-06: Validar la sesión', async () => {
     const ok = await api.get('/api/auth/me').set(client.headers);
     expect(ok.status).toBe(200);
     expect(ok.body.user.id).toBe(client.user.id);
@@ -133,9 +133,7 @@ describe('HU-002 - Iniciar y cerrar sesión (API)', () => {
 
     const wrongScheme = await api.get('/api/auth/me').set('Authorization', client.token);
     expect(wrongScheme.status).toBe(401);
-  });
 
-  it('CP.13 - Rechaza una operación cuando Supabase informa que el token venció', async () => {
     const validateToken = vi.spyOn(supabase.auth, 'getUser').mockResolvedValueOnce({
       data: { user: null }, error: { code: 'bad_jwt', message: 'JWT expired' },
     });
@@ -149,7 +147,7 @@ describe('HU-002 - Iniciar y cerrar sesión (API)', () => {
     }
   });
 
-  it('CP-07: Rutas protegidas rechazan solicitudes sin sesión (401)', async () => {
+  it('CP-07: Servicios protegidos sin sesión', async () => {
     const protectedRoutes = [
       ['get', '/api/auth/me'],
       ['get', '/api/memberships/me'],
@@ -164,7 +162,7 @@ describe('HU-002 - Iniciar y cerrar sesión (API)', () => {
     }
   });
 
-  it('CP-08: El rol de la sesión limita el acceso a funciones de otro rol (403)', async () => {
+  it('CP-08: Restricción por rol', async () => {
     const asClient = await api.get('/api/users').set(client.headers);
     expect(asClient.status).toBe(403);
 
@@ -172,7 +170,7 @@ describe('HU-002 - Iniciar y cerrar sesión (API)', () => {
     expect(asManager.status).toBe(200);
   });
 
-  it('CP-09: La misma sesión es válida en varias pestañas a la vez', async () => {
+  it('CP.09 - Abrir otra pestaña con sesión vigente', async () => {
     // El token vive en una cookie compartida por el navegador: cada pestaña lo envía en sus peticiones
     const [tabA, tabB, tabC] = await Promise.all([
       api.get('/api/auth/me').set(client.headers),
@@ -185,7 +183,7 @@ describe('HU-002 - Iniciar y cerrar sesión (API)', () => {
     expect(tabC.status).toBe(200);
   });
 
-  it('CP-10: Iniciar sesión de nuevo (otra pestaña o dispositivo) no invalida la sesión anterior', async () => {
+  it('CP-10: Doble inicio de sesión', async () => {
     const first = await api
       .post('/api/auth/login')
       .send({ email: client.email, password: client.password });
@@ -209,32 +207,26 @@ describe('HU-002 - Iniciar y cerrar sesión (API)', () => {
   });
 });
 
-describe('HU-002 - CP-11: Cerrar sesión (comportamiento del frontend)', () => {
+describe('HU-002 - Cerrar sesión (frontend)', () => {
   const authContext = readFrontend('context/AuthContext.jsx');
   const cookies = readFrontend('utils/cookies.js');
   const apiClient = readFrontend('api/client.js');
 
-  it('logout elimina el token compartido (cookie) y el usuario guardado en el navegador', () => {
+  it('CP.11 - Cerrar sesión con dos pestañas abiertas', () => {
     const logoutBody = authContext.match(/const logout = useCallback\(\(\) => \{([\s\S]*?)\n  \}, \[\]\);/)?.[1] ?? '';
 
     expect(logoutBody).toContain('removeTokenCookie()');
     expect(logoutBody).toContain("localStorage.removeItem('user')");
     expect(logoutBody).toContain('setUser(null)');
     expect(logoutBody).toContain('setToken(null)');
-  });
 
-  it('el token se guarda en una cookie (compartida entre pestañas) para compartirla entre pestañas', () => {
     expect(cookies).toContain('Cookies.set(TOKEN_KEY, token');
     expect(cookies).toContain("sameSite: 'lax'");
     expect(cookies).toContain('Cookies.remove(TOKEN_KEY)');
-  });
 
-  it('cada petición lee el token vigente de la cookie, no una copia en memoria', () => {
     expect(apiClient).toContain('const token = getTokenCookie();');
     expect(apiClient).toContain('Authorization: `Bearer ${token}`');
-  });
 
-  it('al cargar la aplicación se valida la sesión con /auth/me y se limpia si es inválida', () => {
     expect(authContext).toContain('authApi.getMe()');
     const catchBlock = authContext.match(/\} catch \{([\s\S]*?)\} finally/)?.[1] ?? '';
     expect(catchBlock).toContain('removeTokenCookie()');
@@ -242,20 +234,16 @@ describe('HU-002 - CP-11: Cerrar sesión (comportamiento del frontend)', () => {
   });
 });
 
-describe('HU-002 - CP-12: Protección de pantallas por sesión y rol (frontend)', () => {
+describe('HU-002 - Protección de pantallas (frontend)', () => {
   const protectedRoute = readFrontend('routes/ProtectedRoute.jsx');
   const router = readFrontend('routes/AppRouter.jsx');
 
-  it('sin sesión se redirige a Iniciar sesión', () => {
+  it('CP-12: Protección de pantallas (frontend)', () => {
     expect(protectedRoute).toMatch(/if \(!token \|\| !user\)[\s\S]*Navigate to=\{PATHS\.LOGIN\}/);
-  });
 
-  it('con un rol no permitido se muestra "Acceso restringido"', () => {
     expect(protectedRoute).toContain('allowedRoles.includes(user.role)');
     expect(protectedRoute).toContain('Acceso restringido');
-  });
 
-  it('las pantallas de login, registro y recuperación son públicas', () => {
     const publicBlock = router.split('{/* Perfil de usuario')[0];
     for (const route of ['LOGIN', 'REGISTER', 'FORGOT_PASSWORD', 'RESET_PASSWORD']) {
       expect(publicBlock).toContain(`PATHS.${route}`);
