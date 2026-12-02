@@ -83,34 +83,40 @@ export default function PlanModal({
   const validateForm = () => {
     const newErrors = {};
 
-    if (!formData.name.trim()) {
+    const trimmedName = formData.name.trim();
+    if (!trimmedName) {
       newErrors.name = 'El nombre del plan es obligatorio';
-    } else if (formData.name.trim().length > 255) {
-      newErrors.name = 'El nombre no puede exceder los 255 caracteres';
+    } else if (trimmedName.length < 10) {
+      newErrors.name = 'El nombre debe tener al menos 10 caracteres';
+    } else if (trimmedName.length > 70) {
+      newErrors.name = 'El nombre no puede exceder los 70 caracteres';
     }
 
-    if (!formData.description.trim()) {
+    const trimmedDesc = formData.description.trim();
+    if (!trimmedDesc) {
       newErrors.description = 'La descripción del plan es obligatoria';
-    } else if (formData.description.trim().length > 1000) {
-      newErrors.description = 'La descripción no puede exceder los 1000 caracteres';
+    } else if (trimmedDesc.length < 10) {
+      newErrors.description = 'La descripción debe tener al menos 10 caracteres';
+    } else if (trimmedDesc.length > 250) {
+      newErrors.description = 'La descripción no puede exceder los 250 caracteres';
     }
 
     if (formData.price === '' || isNaN(Number(formData.price))) {
       newErrors.price = 'Ingrese un precio válido';
     } else if (!Number.isInteger(Number(formData.price))) {
       newErrors.price = 'El precio debe ser un número entero (sin decimales)';
-    } else if (Number(formData.price) < 6) {
-      newErrors.price = 'El precio mínimo es de S/ 6';
-    } else if (Number(formData.price) > 99999999) {
-      newErrors.price = 'El precio excede el límite permitido';
+    } else if (Number(formData.price) < 10) {
+      newErrors.price = 'El precio mínimo es de S/ 10';
+    } else if (Number(formData.price) > 2000) {
+      newErrors.price = 'El precio máximo permitido es de S/ 2000';
     }
 
     if (formData.duration_days === '' || isNaN(Number(formData.duration_days))) {
       newErrors.duration_days = 'Ingrese una duración en días';
-    } else if (!Number.isInteger(Number(formData.duration_days)) || Number(formData.duration_days) <= 0) {
-      newErrors.duration_days = 'La duración debe ser un número entero mayor a 0';
-    } else if (Number(formData.duration_days) > 3650) {
-      newErrors.duration_days = 'La duración no puede superar los 3650 días';
+    } else if (!Number.isInteger(Number(formData.duration_days)) || Number(formData.duration_days) < 7) {
+      newErrors.duration_days = 'La duración mínima es de 7 días';
+    } else if (Number(formData.duration_days) > 365) {
+      newErrors.duration_days = 'La duración no puede superar los 365 días';
     }
 
     setErrors(newErrors);
@@ -121,18 +127,20 @@ export default function PlanModal({
     e.preventDefault();
     setApiError('');
 
-    if (!validateForm()) return;
+    if (!hasActiveEnrollments && !validateForm()) return;
 
     setLoading(true);
     try {
-      const payload = {
-        name: formData.name.trim(),
-        description: formData.description.trim(),
-        price: Number(formData.price),
-        duration_days: Number(formData.duration_days),
-        nivel_clases: formData.nivel_clases,
-        is_active: formData.is_active,
-      };
+      const payload = hasActiveEnrollments
+        ? { is_active: formData.is_active }
+        : {
+            name: formData.name.trim(),
+            description: formData.description.trim(),
+            price: Number(formData.price),
+            duration_days: Number(formData.duration_days),
+            nivel_clases: formData.nivel_clases,
+            is_active: formData.is_active,
+          };
 
       if (isEditing) {
         const res = await plansApi.updatePlan(plan.id, payload);
@@ -214,6 +222,7 @@ export default function PlanModal({
               id="name"
               name="name"
               type="text"
+              maxLength={70}
               placeholder="Ej. Plan Mensual VIP"
               value={formData.name}
               onChange={handleChange}
@@ -230,6 +239,7 @@ export default function PlanModal({
               id="description"
               name="description"
               rows="3"
+              maxLength={250}
               placeholder="Detalle de beneficios incluidos en el plan..."
               value={formData.description}
               onChange={handleChange}
@@ -248,7 +258,8 @@ export default function PlanModal({
                 name="price"
                 type="number"
                 step="1"
-                min="5"
+                min="10"
+                max="2000"
                 placeholder="Ej. 90"
                 value={formData.price}
                 onChange={handleChange}
@@ -265,7 +276,8 @@ export default function PlanModal({
                 id="duration_days"
                 name="duration_days"
                 type="number"
-                min="1"
+                min="7"
+                max="365"
                 placeholder="Ej. 30"
                 value={formData.duration_days}
                 onChange={handleChange}

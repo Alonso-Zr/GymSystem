@@ -45,11 +45,16 @@ export default function PlanesAdmin() {
 
   const handlePlanSaved = (savedPlan) => {
     setPlans((prev) => {
-      const exists = prev.some((p) => p.id === savedPlan.id);
-      if (exists) {
-        return prev.map((p) => (p.id === savedPlan.id ? savedPlan : p));
+      const existing = prev.find((p) => p.id === savedPlan.id);
+      if (existing) {
+        const merged = {
+          ...existing,
+          ...savedPlan,
+          active_enrollments_count: savedPlan.active_enrollments_count ?? existing.active_enrollments_count ?? 0,
+        };
+        return prev.map((p) => (p.id === savedPlan.id ? merged : p));
       }
-      return [savedPlan, ...prev];
+      return [{ ...savedPlan, active_enrollments_count: savedPlan.active_enrollments_count ?? 0 }, ...prev];
     });
   };
 
@@ -114,12 +119,35 @@ export default function PlanesAdmin() {
               {filteredPlans.map((plan) => (
                 <tr key={plan.id}>
                   <td>
-                    <div>
-                      <strong style={{ color: '#0f172a', display: 'block', fontSize: '0.9375rem' }}>
+                    <div style={{ maxWidth: '400px', minWidth: 0 }}>
+                      <strong
+                        title={plan.name}
+                        style={{
+                          color: '#0f172a',
+                          fontSize: '0.9375rem',
+                          display: '-webkit-box',
+                          WebkitLineClamp: 1,
+                          WebkitBoxOrient: 'vertical',
+                          overflow: 'hidden',
+                          overflowWrap: 'anywhere',
+                        }}
+                      >
                         {plan.name}
                       </strong>
                       {plan.description && (
-                        <span style={{ color: '#64748b', fontSize: '0.8125rem', marginTop: '2px', display: 'block' }}>
+                        <span
+                          title={plan.description}
+                          style={{
+                            color: '#64748b',
+                            fontSize: '0.8125rem',
+                            marginTop: '2px',
+                            display: '-webkit-box',
+                            WebkitLineClamp: 2,
+                            WebkitBoxOrient: 'vertical',
+                            overflow: 'hidden',
+                            overflowWrap: 'anywhere',
+                          }}
+                        >
                           {plan.description}
                         </span>
                       )}
