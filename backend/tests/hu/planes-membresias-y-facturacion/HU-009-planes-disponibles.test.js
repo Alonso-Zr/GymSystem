@@ -15,7 +15,15 @@ describe('HU-009 - Consultar planes disponibles (CP-01 a CP-06)', () => {
 
   beforeAll(async () => {
     manager = await getManagerAuth();
-    client = await createTestClientUser();
+    client = await createTestClientUser({
+      first_name: 'Luis',
+      last_name: 'Rojas Díaz',
+      tipo_documento: 'dni',
+      numero_documento: '70090001',
+      phone: '987654321',
+      date_of_birth: '1998-04-12',
+      email: `luis.hu009.${Date.now()}@example.com`,
+    });
   });
 
   afterEach(async () => {

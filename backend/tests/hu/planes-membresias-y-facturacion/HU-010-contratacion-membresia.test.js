@@ -9,18 +9,18 @@ import {
   getManagerAuth,
 } from '../../helpers.js';
 
-describe('HU-010 - Contratación de membresía (CP-01 a CP-10)', () => {
+describe('HU-010 - Contratación de membresía (CP-01 a CP-12)', () => {
   let manager;
   let receptionist;
   let client;
   const createdPlanIds = [];
 
-  const createPlan = async ({ price = 90, duration_days = 30, is_active = true } = {}) => {
+  const createPlan = async ({ name, price = 90, duration_days = 30, is_active = true } = {}) => {
     const res = await api
       .post('/api/plans')
       .set(manager.headers)
       .send({
-        name: `Plan HU010 ${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+        name: name || `Plan HU010 ${Date.now()}_${Math.floor(Math.random() * 1000)}`,
         description: 'Plan de prueba para contratación',
         price,
         duration_days,
@@ -33,14 +33,14 @@ describe('HU-010 - Contratación de membresía (CP-01 a CP-10)', () => {
 
   beforeAll(async () => {
     manager = await getManagerAuth();
-    const recepEmail = `recep_hu010_${Date.now()}@gymtest.com`;
+    const recepEmail = `laura.vega.hu010.${Date.now()}@example.com`;
     const recepPass = 'TestPassword123!';
-    const recepDni = String(Math.floor(10000000 + Math.random() * 90000000));
+    const recepDni = '70100002';
     const recepCreate = await api.post('/api/users').set(manager.headers).send({
       email: recepEmail,
       password: recepPass,
-      first_name: 'Recep',
-      last_name: 'Prueba',
+      first_name: 'Laura',
+      last_name: 'Vega',
       tipo_documento: 'dni',
       numero_documento: recepDni,
       date_of_birth: '1995-05-10',
@@ -51,7 +51,15 @@ describe('HU-010 - Contratación de membresía (CP-01 a CP-10)', () => {
       user: recepCreate.body.user,
       headers: { Authorization: `Bearer ${recepLogin.body.access_token}` },
     };
-    client = await createTestClientUser();
+    client = await createTestClientUser({
+      first_name: 'Luis',
+      last_name: 'Rojas Díaz',
+      tipo_documento: 'dni',
+      numero_documento: '70100001',
+      phone: '987654321',
+      date_of_birth: '1998-04-12',
+      email: `luis.hu010.${Date.now()}@example.com`,
+    });
   });
 
   afterEach(async () => {
