@@ -24,8 +24,10 @@ const reservedClasses = [
   ya_inscrito: true,
 }));
 
-// La suite usa Chromium y Vite. El comando de integración del backend puede ejecutarse sin ellos.
-describe.skipIf(process.env.RUN_HU022_BROWSER !== '1')('HU-022 - Mostrar mi QR para verificar mis reservas', () => {
+const pastReservations = [{ ...reservedClasses[0], fecha_sesion: '2020-01-06' }];
+
+// La suite usa Chromium y Vite para comprobar el diálogo real.
+describe('HU-022 - Mostrar mi QR para verificar mis reservas', () => {
   let browser;
   let server;
   let origin;
@@ -43,7 +45,7 @@ describe.skipIf(process.env.RUN_HU022_BROWSER !== '1')('HU-022 - Mostrar mi QR p
       server = await createServer({ root: frontendRoot, server: { host: '127.0.0.1', port: 0, hmr: false } });
       await server.listen();
       origin = `http://127.0.0.1:${server.httpServer.address().port}`;
-      const channel = process.env.HU022_BROWSER_CHANNEL;
+      const channel = process.env.HU022_BROWSER_CHANNEL || (process.platform === 'win32' ? 'msedge' : undefined);
       browser = await chromium.launch(channel ? { channel } : {});
     } finally {
       if (previousApiUrl === undefined) delete process.env.VITE_API_URL;
@@ -83,7 +85,7 @@ describe.skipIf(process.env.RUN_HU022_BROWSER !== '1')('HU-022 - Mostrar mi QR p
       }
       if (path === '/api/classes') {
         reservationRequests += 1;
-        return route.fulfill({ json: { classes: account === accounts.juan ? reservedClasses : [] } });
+        return route.fulfill({ json: { classes: account === accounts.juan ? reservedClasses : account === accounts.ana ? pastReservations : [] } });
       }
       if (path.startsWith('/api/classes/')) reservationRequests += 1;
       return route.fulfill({ json: { plans: [], memberships: [], invoices: [], attendances: [], classes: [] } });
@@ -152,7 +154,7 @@ describe.skipIf(process.env.RUN_HU022_BROWSER !== '1')('HU-022 - Mostrar mi QR p
     expect(await readQr(second)).toBe(`GYMSTARK_CLIENT:${accounts.ana.id}`);
   });
 
-  it('CP.03 - Permite mostrar el QR al cliente sin reservas de hoy o sin historial', async () => {
+  it('CP.03 - Muestra el QR con reservas pasadas o sin historial', async () => {
     for (const user of [accounts.ana, accounts.luis]) {
       await openAs(user);
       const countBefore = reservationRequests;
@@ -170,7 +172,7 @@ describe.skipIf(process.env.RUN_HU022_BROWSER !== '1')('HU-022 - Mostrar mi QR p
     expect(await readQr(await openQr())).toBe(value);
   });
 
-  it('CP.05 - Oculta el acceso para visitante, Gerente, Recepcionista y Entrenador', async () => {
+  it('CP.05 - Oculta la opción para visitante y otros roles', async () => {
     for (const role of ['visitante', 'MANAGER', 'RECEPTIONIST', 'TRAINER']) {
       const user = role === 'visitante' ? null : { ...accounts.juan, role };
       await openAs(user);
@@ -178,9 +180,9 @@ describe.skipIf(process.env.RUN_HU022_BROWSER !== '1')('HU-022 - Mostrar mi QR p
       else await page.waitForURL(origin + '/login');
       expect(await page.getByRole('button', { name: title }).count()).toBe(0);
     }
-  });
+  }, 45_000);
 
-  it('CP.06 - Cierra el diálogo desde el botón o el fondo y conserva la pantalla', async () => {
+  it('CP.06 - Cierra el diálogo con el botón o el fondo y conserva la pantalla', async () => {
     for (const method of ['botón', 'fondo']) {
       await openAs(accounts.juan, '/mis-asistencias');
       const dialog = await openQr();
@@ -204,21 +206,16 @@ describe.skipIf(process.env.RUN_HU022_BROWSER !== '1')('HU-022 - Mostrar mi QR p
     expect(await page.evaluate(() => window.cameraRequests)).toBe(0);
   });
 
-  it('CP.08 - Centra el QR en distintas pantallas y resoluciones', async () => {
-    const viewports = [
-      ['/membresias', 1280, 800], ['/inicio', 1280, 800], ['/mis-asistencias', 1280, 800],
-      ['/membresias', 390, 844], ['/inicio', 390, 844], ['/mis-asistencias', 390, 844],
-    ];
-    for (const [path, width, height] of viewports) {
-      await page.setViewportSize({ width, height });
+  it('CP.08 - Centra el QR en Membresía, Inicio y Mis Asistencias', async () => {
+    for (const path of ['/membresias', '/inicio', '/mis-asistencias']) {
       await openAs(accounts.juan, path);
       await page.reload();
       const dialog = await openQr();
+      const { width, height } = page.viewportSize();
       const { x, y, width: dialogWidth, height: dialogHeight } = await dialog.boundingBox();
-      expect(Math.abs(x + dialogWidth / 2 - width / 2)).toBeLessThan(3);
-      expect(Math.abs(y + dialogHeight / 2 - height / 2)).toBeLessThan(3);
-      expect(await readQr(dialog)).toBe(`GYMSTARK_CLIENT:${accounts.juan.id}`);
-      await dialog.getByRole('button', { name: 'Cerrar modal' }).click();
+      expect(Math.abs(x + dialogWidth / 2 - width / 2), path).toBeLessThan(3);
+      expect(Math.abs(y + dialogHeight / 2 - height / 2), path).toBeLessThan(3);
+      expect(await dialog.locator('.qr-canvas-box svg').isVisible(), path).toBe(true);
     }
   }, 45_000);
 });

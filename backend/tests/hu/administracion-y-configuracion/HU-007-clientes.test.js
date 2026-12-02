@@ -1,75 +1,161 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+
+import {
+  describe, it, expect, beforeAll, afterAll
+} from 'vitest';
+
 import { randomInt, randomUUID } from 'node:crypto';
 
 import {
   api,
-  getManagerAuth,
-  createTestClientUser,
-  deleteTestUser,
-  closeDb,
+  getManagerAuth as autenticarGerente,
+  deleteTestUser as eliminarUsuarioPrueba,
+  closeDb as cerrarBaseDatos,
 } from '../../helpers.js';
 
 import { pool } from '../../../src/db/index.js';
 
-
 describe('HU-007 - Consultar y filtrar clientes', () => {
 
-  let manager;
-  let receptionist;
-  let activeClient;
-  let expiredClient;
-  let newClient;
+  let gerente;
+  let recepcionista;
+  let juan;
+  let ana;
+  let luis;
   let plan;
 
-  const createdIds = new Set();
+  const usuariosCreados = new Set();
 
-  const usersUrl = '/api/users';
-  const membershipsUrl = '/api/memberships';
+  const rutaUsuarios = '/api/users';
+  const rutaMembresias = '/api/memberships';
 
-  // Crear clientes independientes de los datos demo.
-  const createClient = async () => {
-    const client = await createTestClientUser(
-      `hu007-${randomUUID()}@gymtest.com`
-    );
+  // DATOS BASE DE CLIENTES
 
-    createdIds.add(client.user.id);
+  const datosCliente = (nombres, apellidos) => ({
+    first_name: nombres,
+    last_name: apellidos,
+    tipo_documento: 'dni',
+    numero_documento: String(
+      randomInt(10000000, 100000000)
+    ),
+    email: `hu007-${randomUUID()}@gymtest.com`,
+    password: 'TestPassword123!',
+    phone: '987654321',
+    date_of_birth: '1998-04-12',
+    acceptTerms: true,
+  });
 
-    expect(client.token).toBeTruthy();
+  const crearCliente = async (nombres, apellidos) => {
+    const datos = datosCliente(nombres, apellidos);
 
-    return client;
+    const respuesta = await api.post('/api/auth/register')
+      .send(datos);
+
+    if (respuesta.body.user?.id) {
+      usuariosCreados.add(respuesta.body.user.id);
+    }
+
+    expect(respuesta.status).toBe(201);
+    expect(respuesta.body.user.id).toBeDefined();
+
+    const sesion = await api.post('/api/auth/login')
+      .send({
+        email: datos.email,
+        password: datos.password,
+      });
+
+    expect(sesion.status).toBe(200);
+    expect(sesion.body.access_token).toBeTruthy();
+
+    return {
+      datos,
+      usuario: respuesta.body.user,
+      headers: {
+        Authorization: `Bearer ${sesion.body.access_token}`,
+      },
+    };
   };
 
-  const getHeaders = (role) =>
-    role === 'MANAGER'
-      ? manager.headers
-      : receptionist.headers;
+  const cabecerasRol = rol =>
+    rol === 'Gerente'
+      ? gerente.headers
+      : recepcionista.headers;
 
-  const membershipHistory = (userId, headers) =>
-    api.get(membershipsUrl)
-      .query({ user_id: userId })
-      .set(headers);
+  const consultarPerfil = (
+    identificador,
+    cabeceras = gerente.headers
+  ) => api.get(`${rutaUsuarios}/${identificador}`)
+    .set(cabeceras);
 
-  // ==========================================
-  // PREPARACIÓN Y LIMPIEZA
-  // ==========================================
+  const buscar = (
+    termino,
+    cabeceras = gerente.headers
+  ) => api.get(`${rutaUsuarios}/search`)
+    .set(cabeceras)
+    .query(
+      termino === undefined ? {} : { q: termino }
+    );
+
+  const consultarHistorial = (
+    identificador,
+    cabeceras = gerente.headers
+  ) => api.get(rutaMembresias)
+    .query({ user_id: identificador })
+    .set(cabeceras);
+
+  const presentarCliente = usuario => ({
+    Nombres: usuario.first_name,
+    Apellidos: usuario.last_name,
+    DNI: usuario.numero_documento,
+    Correo: usuario.email,
+    Rol: usuario.role === 'CLIENT'
+      ? 'Cliente'
+      : usuario.role,
+  });
+
+  const presentarMembresia = membresia => ({
+    Plan: membresia.plan_name,
+    Estado: {
+      ACTIVE: 'Activa',
+      EXPIRED: 'Vencida',
+      CANCELLED: 'Cancelada',
+    }[membresia.status] || membresia.status,
+    Inicio: membresia.start_date,
+    Fin: membresia.end_date,
+  });
+
+  const mostrar = (codigo, entrada, esperado, obtenido) => {
+    console.log(`${codigo} | Datos de entrada:`, entrada);
+    console.log(`${codigo} | Resultado esperado:`, esperado);
+    console.log(`${codigo} | Resultado obtenido:`, obtenido);
+  };
+
+  const caso = (numero, titulo, ejecutar) => {
+    it(
+      `HU-007-CP-${String(numero).padStart(2, '0')}: ${titulo}`,
+      ejecutar
+    );
+  };
+
+  // PREPARACIÓN
 
   beforeAll(async () => {
 
-    manager = await getManagerAuth();
+    gerente = await autenticarGerente();
 
-    // Cliente con membresía activa e historial.
-    activeClient = await createClient();
+    // Juan tiene una membresía activa y una vencida.
+    juan = await crearCliente('Juan', 'Pérez');
 
-    // Cliente con membresía vencida.
-    expiredClient = await createClient();
+    // Ana tiene solamente una membresía vencida.
+    ana = await crearCliente('Ana', 'Torres');
 
-    // Cliente sin membresías.
-    newClient = await createClient();
+    // Luis nunca ha contratado una membresía.
+    luis = await crearCliente('Luis', 'Rojas');
 
-    // Crear recepcionista temporal.
-    const staff = {
-      first_name: 'Recepcionista',
-      last_name: 'Pruebas',
+    // Recepcionista temporal.
+
+    const datosRecepcionista = {
+      first_name: 'Rosa',
+      last_name: 'Díaz',
       tipo_documento: 'dni',
       numero_documento: String(
         randomInt(10000000, 100000000)
@@ -81,50 +167,57 @@ describe('HU-007 - Consultar y filtrar clientes', () => {
       role: 'RECEPTIONIST',
     };
 
-    const staffRes = await api.post(usersUrl)
-      .set(manager.headers)
-      .send(staff);
+    const registroRecepcionista = await api
+      .post(rutaUsuarios)
+      .set(gerente.headers)
+      .send(datosRecepcionista);
 
-    if (staffRes.body.user?.id) {
-      createdIds.add(staffRes.body.user.id);
+    if (registroRecepcionista.body.user?.id) {
+      usuariosCreados.add(
+        registroRecepcionista.body.user.id
+      );
     }
 
-    expect(staffRes.status).toBe(201);
+    expect(registroRecepcionista.status).toBe(201);
 
-    const session = await api.post('/api/auth/login')
+    const sesion = await api.post('/api/auth/login')
       .send({
-        email: staff.email,
-        password: staff.password,
+        email: datosRecepcionista.email,
+        password: datosRecepcionista.password,
       });
 
-    expect(session.status).toBe(200);
-    expect(session.body.access_token).toBeTruthy();
+    expect(sesion.status).toBe(200);
+    expect(sesion.body.access_token).toBeTruthy();
 
-    receptionist = {
-      user: staffRes.body.user,
+    recepcionista = {
+      usuario: registroRecepcionista.body.user,
       headers: {
-        Authorization: `Bearer ${session.body.access_token}`,
+        Authorization: `Bearer ${sesion.body.access_token}`,
       },
     };
 
-    // Crear un plan temporal.
-    const planRes = await api.post('/api/plans')
-      .set(manager.headers)
-      .send({
-        name: `Plan HU007 ${randomUUID()}`,
-        description: 'Plan exclusivo para pruebas HU-007',
-        price: 100,
-        duration_days: 30,
-        is_active: true,
-      });
+    // Plan temporal de 30 días.
 
-    plan = planRes.body.plan;
+    const datosPlan = {
+      name: `Plan HU007 ${randomUUID()}`,
+      description: 'Plan exclusivo para pruebas HU-007',
+      price: 100,
+      duration_days: 30,
+      is_active: true,
+    };
 
-    expect(planRes.status).toBe(201);
+    const respuestaPlan = await api.post('/api/plans')
+      .set(gerente.headers)
+      .send(datosPlan);
+
+    plan = respuestaPlan.body.plan;
+
+    expect(respuestaPlan.status).toBe(201);
     expect(plan?.id).toBeTruthy();
 
-    // Crear datos de membresías para cada escenario.
-    // Las fechas son relativas a la fecha actual de Perú.
+    // Crear las membresías temporales.
+    // Todas las fechas se calculan en hora de Lima.
+
     await pool.query(`
       INSERT INTO memberships
         (id, user_id, plan_id, start_date, end_date, status)
@@ -151,15 +244,16 @@ describe('HU-007 - Consultar y filtrar clientes', () => {
       `MEM-${randomUUID().slice(0, 18)}`,
       `MEM-${randomUUID().slice(0, 18)}`,
       `MEM-${randomUUID().slice(0, 18)}`,
-      activeClient.user.id,
-      expiredClient.user.id,
+      juan.usuario.id,
+      ana.usuario.id,
       plan.id,
     ]);
 
   }, 30000);
 
-  afterAll(async () => {
+  // LIMPIEZA
 
+  afterAll(async () => {
     try {
 
       if (plan?.id) {
@@ -176,352 +270,521 @@ describe('HU-007 - Consultar y filtrar clientes', () => {
 
       }
 
-      for (const id of createdIds) {
-        await deleteTestUser(id);
-      }
-
     } finally {
-      await closeDb();
+      try {
+        for (const identificador of usuariosCreados) {
+          await eliminarUsuarioPrueba(identificador);
+        }
+      } finally {
+        await cerrarBaseDatos();
+      }
     }
-
   }, 30000);
 
-  // ==========================================
   // AUTENTICACIÓN Y PERMISOS
-  // ==========================================
 
   describe('Autenticación y permisos', () => {
 
-    it('Rechaza consultas sin autenticación (401)', async () => {
+    caso(1, 'Rechaza consultas sin autenticación', async () => {
 
-      const list = await api.get(usersUrl);
+      expect(
+        (await api.get(rutaUsuarios)).status
+      ).toBe(401);
 
-      expect(list.status).toBe(401);
+      expect(
+        (await consultarPerfil(juan.usuario.id, {})).status
+      ).toBe(401);
 
-      const detail = await api.get(
-        `${usersUrl}/${activeClient.user.id}`
+      expect(
+        (await consultarHistorial(juan.usuario.id, {})).status
+      ).toBe(401);
+
+      expect(
+        (await buscar(juan.datos.numero_documento, {})).status
+      ).toBe(401);
+
+    });
+
+    caso(2, 'Impide al cliente acceder al listado administrativo', async () => {
+      const respuesta = await api.get(rutaUsuarios)
+        .set(luis.headers);
+
+      expect(respuesta.status).toBe(403);
+    });
+
+    caso(3, 'Impide al cliente consultar el perfil de otro cliente', async () => {
+      const respuesta = await consultarPerfil(
+        juan.usuario.id,
+        luis.headers
       );
 
-      expect(detail.status).toBe(401);
-
-      const history = await api.get(membershipsUrl);
-
-      expect(history.status).toBe(401);
-
-      const search = await api.get(`${usersUrl}/search`)
-        .query({ q: activeClient.dni });
-
-      expect(search.status).toBe(401);
-
+      expect(respuesta.status).toBe(403);
     });
 
-    it('Impide al cliente acceder al listado administrativo (403)', async () => {
-
-      const res = await api.get(usersUrl)
-        .set(newClient.headers);
-
-      expect(res.status).toBe(403);
-
-    });
-
-    it('Impide al cliente consultar el perfil de otro cliente (403)', async () => {
-
-      const res = await api
-        .get(`${usersUrl}/${activeClient.user.id}`)
-        .set(newClient.headers);
-
-      expect(res.status).toBe(403);
-
-    });
-
-    it('Impide al cliente consultar el historial administrativo (403)', async () => {
-
-      const res = await membershipHistory(
-        activeClient.user.id,
-        newClient.headers
+    caso(4, 'Impide al cliente consultar el historial administrativo', async () => {
+      const respuesta = await consultarHistorial(
+        juan.usuario.id,
+        luis.headers
       );
 
-      expect(res.status).toBe(403);
-
+      expect(respuesta.status).toBe(403);
     });
 
-    it('Impide al cliente utilizar la búsqueda administrativa (403)', async () => {
+    caso(5, 'Impide al cliente utilizar la búsqueda administrativa', async () => {
+      const respuesta = await buscar(
+        juan.datos.numero_documento,
+        luis.headers
+      );
 
-      const res = await api.get(`${usersUrl}/search`)
-        .query({ q: activeClient.dni })
-        .set(newClient.headers);
-
-      expect(res.status).toBe(403);
-
+      expect(respuesta.status).toBe(403);
     });
 
   });
 
-  // ==========================================
-  // LISTADO Y CONSULTA DE CLIENTES
-  // ==========================================
+  // LISTADO Y CONSULTA
 
   describe('Listado y consulta de clientes', () => {
 
-    it.each([
-      'MANAGER',
-      'RECEPTIONIST',
-    ])('Permite listar clientes al rol %s (200)', async (role) => {
+    const comprobarListado = async (rol, codigo) => {
+      const respuesta = await api.get(rutaUsuarios)
+        .set(cabecerasRol(rol));
 
-      const res = await api.get(usersUrl)
-        .set(getHeaders(role));
+      expect(respuesta.status).toBe(200);
 
-      expect(res.status).toBe(200);
-
-      const clients = res.body.users.filter(
-        user => user.role === 'CLIENT'
+      const clientes = respuesta.body.users.filter(
+        usuario => usuario.role === 'CLIENT'
       );
 
-      expect(clients).toEqual(expect.arrayContaining([
-        expect.objectContaining({
-          id: activeClient.user.id,
-          role: 'CLIENT',
-        }),
-        expect.objectContaining({
-          id: expiredClient.user.id,
-          role: 'CLIENT',
-        }),
-        expect.objectContaining({
-          id: newClient.user.id,
-          role: 'CLIENT',
-        }),
-      ]));
+      expect(clientes).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: juan.usuario.id,
+            first_name: 'Juan',
+            last_name: 'Pérez',
+            role: 'CLIENT',
+          }),
+          expect.objectContaining({
+            id: ana.usuario.id,
+            first_name: 'Ana',
+            last_name: 'Torres',
+            role: 'CLIENT',
+          }),
+          expect.objectContaining({
+            id: luis.usuario.id,
+            first_name: 'Luis',
+            last_name: 'Rojas',
+            role: 'CLIENT',
+          }),
+        ])
+      );
 
-    });
+      const esperado = [
+        'Juan Pérez',
+        'Ana Torres',
+        'Luis Rojas',
+      ];
 
-    it('El recepcionista solo recibe usuarios con rol CLIENT (200)', async () => {
+      const obtenido = [
+        juan.usuario.id,
+        ana.usuario.id,
+        luis.usuario.id,
+      ].map(id => {
+        const cliente = clientes.find(
+          usuario => usuario.id === id
+        );
 
-      const res = await api.get(usersUrl)
-        .set(receptionist.headers);
-
-      expect(res.status).toBe(200);
-      expect(res.body.users.length).toBeGreaterThan(0);
-
-      expect(
-        res.body.users.every(user => user.role === 'CLIENT')
-      ).toBe(true);
-
-    });
-
-    it.each([
-      'MANAGER',
-      'RECEPTIONIST',
-    ])('Permite consultar el perfil de un cliente al rol %s (200)', async (role) => {
-
-      const res = await api
-        .get(`${usersUrl}/${activeClient.user.id}`)
-        .set(getHeaders(role));
-
-      expect(res.status).toBe(200);
-
-      expect(res.body.user).toMatchObject({
-        id: activeClient.user.id,
-        email: activeClient.email,
-        first_name: 'Test',
-        last_name: 'Client',
-        numero_documento: activeClient.dni,
-        role: 'CLIENT',
+        return `${cliente?.first_name} ${cliente?.last_name}`;
       });
 
-      // La respuesta no debe exponer credenciales.
-      expect(res.body.user).not.toHaveProperty('password');
-      expect(res.body.user).not.toHaveProperty('supabase_user_id');
+      mostrar(
+        codigo,
+        { RolConsulta: rol },
+        esperado,
+        obtenido
+      );
 
+      expect(obtenido).toEqual(esperado);
+    };
+
+    caso(6, 'Permite listar clientes al gerente', async () => {
+      await comprobarListado('Gerente', 'HU-007-CP-06');
     });
 
-    it('Devuelve 404 al consultar un cliente inexistente', async () => {
+    caso(7, 'Permite listar clientes al recepcionista', async () => {
+      await comprobarListado(
+        'Recepcionista', 'HU-007-CP-07'
+      );
+    });
 
-      const res = await api
-        .get(`${usersUrl}/USR-${randomUUID().slice(0, 18)}`)
-        .set(manager.headers);
+    caso(8, 'El recepcionista solo recibe usuarios con rol Cliente', async () => {
+      const respuesta = await api.get(rutaUsuarios)
+        .set(recepcionista.headers);
 
-      expect(res.status).toBe(404);
+      expect(respuesta.status).toBe(200);
+      expect(respuesta.body.users.length).toBeGreaterThan(0);
+
+      expect(
+        respuesta.body.users.every(
+          usuario => usuario.role === 'CLIENT'
+        )
+      ).toBe(true);
+    });
+
+    const comprobarPerfil = async (rol, codigo) => {
+
+      const respuesta = await consultarPerfil(
+        juan.usuario.id,
+        cabecerasRol(rol)
+      );
+
+      expect(respuesta.status).toBe(200);
+
+      const esperado = {
+        id: juan.usuario.id,
+        first_name: 'Juan',
+        last_name: 'Pérez',
+        email: juan.datos.email,
+        numero_documento: juan.datos.numero_documento,
+        role: 'CLIENT',
+      };
+
+      mostrar(
+        codigo,
+        { Cliente: 'Juan Pérez', RolConsulta: rol },
+        presentarCliente(esperado),
+        presentarCliente(respuesta.body.user)
+      );
+
+      expect(respuesta.body.user).toMatchObject(esperado);
+
+      expect(respuesta.body.user)
+        .not.toHaveProperty('password');
+
+      expect(respuesta.body.user)
+        .not.toHaveProperty('supabase_user_id');
+    };
+
+    caso(9, 'Permite consultar el perfil de un cliente al gerente', async () => {
+      await comprobarPerfil('Gerente', 'HU-007-CP-09');
+    });
+
+    caso(10, 'Permite consultar el perfil de un cliente al recepcionista', async () => {
+      await comprobarPerfil(
+        'Recepcionista', 'HU-007-CP-10'
+      );
+    });
+
+    caso(11, 'Consulta un cliente inexistente', async () => {
+
+      const identificador =
+        `USR-${randomUUID().slice(0, 18)}`;
+
+      const respuesta = await consultarPerfil(identificador);
+
+      expect(respuesta.status).toBe(404);
+      expect(respuesta.body.error).toMatch(/no encontrado/i);
 
     });
 
   });
 
-  // ==========================================
-  // BÚSQUEDA POR DOCUMENTO EN LA API
-  // ==========================================
+  // BÚSQUEDA POR DOCUMENTO
 
   describe('Búsqueda por documento', () => {
 
-    it.each([
-      'MANAGER',
-      'RECEPTIONIST',
-    ])('Permite buscar un cliente por DNI al rol %s (200)', async (role) => {
+    const comprobarBusqueda = async (rol, codigo) => {
+      const documento = juan.datos.numero_documento;
 
-      const res = await api.get(`${usersUrl}/search`)
-        .query({ q: activeClient.dni })
-        .set(getHeaders(role));
+      const respuesta = await buscar(
+        documento,
+        cabecerasRol(rol)
+      );
 
-      expect(res.status).toBe(200);
-      expect(res.body.users).toHaveLength(1);
+      expect(respuesta.status).toBe(200);
+      expect(respuesta.body.users).toHaveLength(1);
 
-      expect(res.body.users[0]).toMatchObject({
-        id: activeClient.user.id,
-        numero_documento: activeClient.dni,
+      expect(respuesta.body.users[0]).toMatchObject({
+        id: juan.usuario.id,
+        first_name: 'Juan',
+        last_name: 'Pérez',
+        numero_documento: documento,
         role: 'CLIENT',
       });
 
+      const encontrado = respuesta.body.users[0];
+
+      const esperado = {
+        Nombres: 'Juan',
+        Apellidos: 'Pérez',
+        DNI: documento,
+        Rol: 'Cliente',
+      };
+
+      const obtenido = {
+        Nombres: encontrado.first_name,
+        Apellidos: encontrado.last_name,
+        DNI: encontrado.numero_documento,
+        Rol: encontrado.role === 'CLIENT'
+          ? 'Cliente'
+          : encontrado.role,
+      };
+
+      mostrar(
+        codigo,
+        { DNI: documento, RolConsulta: rol },
+        esperado,
+        obtenido
+      );
+
+      expect(obtenido).toEqual(esperado);
+    };
+
+    caso(12, 'Permite buscar un cliente por DNI al gerente', async () => {
+      await comprobarBusqueda(
+        'Gerente', 'HU-007-CP-12'
+      );
     });
 
-    it('Devuelve una lista vacía si no hay coincidencias (200)', async () => {
-
-      const res = await api.get(`${usersUrl}/search`)
-        .query({ q: `NO-${randomUUID()}` })
-        .set(manager.headers);
-
-      expect(res.status).toBe(200);
-      expect(res.body.users).toEqual([]);
-
+    caso(13, 'Permite buscar un cliente por DNI al recepcionista', async () => {
+      await comprobarBusqueda(
+        'Recepcionista', 'HU-007-CP-13'
+      );
     });
 
-    it('Rechaza una búsqueda sin término (400)', async () => {
+    caso(14, 'Devuelve una lista vacía si no hay coincidencias', async () => {
+      const termino = `NO-${randomUUID()}`;
 
-      const res = await api.get(`${usersUrl}/search`)
-        .set(manager.headers);
+      const respuesta = await buscar(termino);
 
-      expect(res.status).toBe(400);
+      expect(respuesta.status).toBe(200);
+      expect(respuesta.body.users).toEqual([]);
 
+      mostrar(
+        'HU-007-CP-14',
+        { Busqueda: termino },
+        [],
+        respuesta.body.users
+      );
     });
 
-    it('Rechaza una búsqueda con espacios en blanco (400)', async () => {
+    caso(15, 'Rechaza una búsqueda sin término', async () => {
+      const respuesta = await buscar(undefined);
+      expect(respuesta.status).toBe(400);
+    });
 
-      const res = await api.get(`${usersUrl}/search`)
-        .query({ q: '   ' })
-        .set(manager.headers);
-
-      expect(res.status).toBe(400);
-
+    caso(16, 'Rechaza una búsqueda con espacios en blanco', async () => {
+      const respuesta = await buscar('   ');
+      expect(respuesta.status).toBe(400);
     });
 
   });
 
-  // ==========================================
   // HISTORIAL Y ESTADO DE MEMBRESÍAS
-  // ==========================================
 
   describe('Historial y estado de membresías', () => {
 
-    it.each([
-      'MANAGER',
-      'RECEPTIONIST',
-    ])('Permite consultar el historial al rol %s (200)', async (role) => {
+    const comprobarHistorial = async (rol, codigo) => {
 
-      const res = await membershipHistory(
-        activeClient.user.id,
-        getHeaders(role)
+      const respuesta = await consultarHistorial(
+        juan.usuario.id,
+        cabecerasRol(rol)
       );
 
-      expect(res.status).toBe(200);
-      expect(res.body.memberships).toHaveLength(2);
+      expect(respuesta.status).toBe(200);
+      expect(respuesta.body.memberships).toHaveLength(2);
 
-      expect(res.body.memberships).toEqual(
+      expect(respuesta.body.memberships).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
-            user_id: activeClient.user.id,
+            user_id: juan.usuario.id,
             plan_id: plan.id,
             plan_name: plan.name,
             status: 'ACTIVE',
           }),
           expect.objectContaining({
-            user_id: activeClient.user.id,
+            user_id: juan.usuario.id,
             plan_id: plan.id,
+            plan_name: plan.name,
             status: 'EXPIRED',
           }),
         ])
       );
 
-      // No debe incluir membresías de otros clientes.
       expect(
-        res.body.memberships.every(
-          m => m.user_id === activeClient.user.id
+        respuesta.body.memberships.every(
+          membresia => membresia.user_id === juan.usuario.id
         )
       ).toBe(true);
 
+      const esperado = [
+        { Plan: plan.name, Estado: 'Activa' },
+        { Plan: plan.name, Estado: 'Vencida' },
+      ];
+
+      const obtenido = ['ACTIVE', 'EXPIRED'].map(estado => {
+        const membresia = respuesta.body.memberships.find(
+          registro => registro.status === estado
+        );
+
+        return {
+          Plan: membresia?.plan_name,
+          Estado: estado === 'ACTIVE'
+            ? 'Activa'
+            : 'Vencida',
+        };
+      });
+
+      mostrar(
+        codigo,
+        { Cliente: 'Juan Pérez', RolConsulta: rol },
+        esperado,
+        obtenido
+      );
+
+      expect(obtenido).toEqual(esperado);
+    };
+
+    caso(17, 'Permite consultar el historial al gerente', async () => {
+      await comprobarHistorial(
+        'Gerente', 'HU-007-CP-17'
+      );
     });
 
-    it('Devuelve las fechas de vigencia de la membresía activa (200)', async () => {
+    caso(18, 'Permite consultar el historial al recepcionista', async () => {
+      await comprobarHistorial(
+        'Recepcionista', 'HU-007-CP-18'
+      );
+    });
 
-      const res = await membershipHistory(
-        activeClient.user.id,
-        manager.headers
+    caso(19, 'Devuelve las fechas de vigencia de la membresía activa', async () => {
+
+      const respuesta = await consultarHistorial(
+        juan.usuario.id
       );
 
-      expect(res.status).toBe(200);
+      expect(respuesta.status).toBe(200);
 
-      const active = res.body.memberships.find(
-        m => m.status === 'ACTIVE'
+      const activa = respuesta.body.memberships.find(
+        membresia => membresia.status === 'ACTIVE'
       );
 
-      expect(active).toBeDefined();
-      expect(active.start_date).toBeTruthy();
-      expect(active.end_date).toBeTruthy();
+      expect(activa).toBeDefined();
+      expect(activa.start_date).toBeTruthy();
+      expect(activa.end_date).toBeTruthy();
 
       expect(
-        new Date(active.end_date).getTime()
+        new Date(activa.end_date).getTime()
       ).toBeGreaterThan(
-        new Date(active.start_date).getTime()
+        new Date(activa.start_date).getTime()
+      );
+
+      mostrar(
+        'HU-007-CP-19',
+        { Cliente: 'Juan Pérez' },
+        {
+          Estado: 'Activa',
+          FechasValidas: true,
+        },
+        {
+          ...presentarMembresia(activa),
+          FechasValidas:
+            new Date(activa.end_date) >
+            new Date(activa.start_date),
+        }
       );
 
     });
 
-    it('Identifica un cliente con membresía vencida y sin membresía activa (200)', async () => {
+    caso(20, 'Identifica un cliente con membresía vencida', async () => {
 
-      const res = await membershipHistory(
-        expiredClient.user.id,
-        manager.headers
+      const respuesta = await consultarHistorial(
+        ana.usuario.id
       );
 
-      expect(res.status).toBe(200);
-      expect(res.body.memberships).toHaveLength(1);
+      expect(respuesta.status).toBe(200);
+      expect(respuesta.body.memberships).toHaveLength(1);
 
-      expect(res.body.memberships[0].status)
+      expect(respuesta.body.memberships[0].status)
         .toBe('EXPIRED');
 
       expect(
-        res.body.memberships.some(
-          m => m.status === 'ACTIVE'
+        respuesta.body.memberships.some(
+          membresia => membresia.status === 'ACTIVE'
         )
       ).toBe(false);
 
-    });
-
-    it('Devuelve un historial vacío para un cliente sin membresías (200)', async () => {
-
-      const res = await membershipHistory(
-        newClient.user.id,
-        manager.headers
+      mostrar(
+        'HU-007-CP-20',
+        { Cliente: 'Ana Torres' },
+        { Membresias: 1, Estado: 'Vencida' },
+        {
+          Membresias: respuesta.body.memberships.length,
+          Estado: presentarMembresia(
+            respuesta.body.memberships[0]
+          ).Estado,
+        }
       );
 
-      expect(res.status).toBe(200);
-      expect(res.body.memberships).toEqual([]);
+    });
+
+    caso(21, 'Devuelve un historial vacío para un cliente sin membresías', async () => {
+
+      const respuesta = await consultarHistorial(
+        luis.usuario.id
+      );
+
+      expect(respuesta.status).toBe(200);
+
+      mostrar(
+        'HU-007-CP-21',
+        { Cliente: 'Luis Rojas' },
+        [],
+        respuesta.body.memberships
+      );
+
+      expect(respuesta.body.memberships).toEqual([]);
 
     });
 
-    it('Proporciona los datos necesarios para distinguir clientes con y sin membresía activa (200)', async () => {
+    caso(22, 'Proporciona datos para distinguir clientes con y sin membresía activa', async () => {
 
-      const res = await api.get(membershipsUrl)
-        .set(manager.headers);
+      const respuesta = await api.get(rutaMembresias)
+        .set(gerente.headers);
 
-      expect(res.status).toBe(200);
+      expect(respuesta.status).toBe(200);
 
-      const activeIds = new Set(
-        res.body.memberships
-          .filter(m => m.status === 'ACTIVE')
-          .map(m => m.user_id)
+      const identificadoresActivos = new Set(
+        respuesta.body.memberships
+          .filter(
+            membresia => membresia.status === 'ACTIVE'
+          )
+          .map(membresia => membresia.user_id)
       );
 
-      expect(activeIds.has(activeClient.user.id)).toBe(true);
-      expect(activeIds.has(expiredClient.user.id)).toBe(false);
-      expect(activeIds.has(newClient.user.id)).toBe(false);
+      const esperado = [
+        { Cliente: 'Juan Pérez', MembresiaActiva: true },
+        { Cliente: 'Ana Torres', MembresiaActiva: false },
+        { Cliente: 'Luis Rojas', MembresiaActiva: false },
+      ];
+
+      const obtenido = [
+        juan, ana, luis
+      ].map(cliente => ({
+        Cliente:
+          `${cliente.datos.first_name} ${cliente.datos.last_name}`,
+        MembresiaActiva: identificadoresActivos.has(
+          cliente.usuario.id
+        ),
+      }));
+
+      mostrar(
+        'HU-007-CP-22',
+        'Juan con activa, Ana con vencida y Luis sin membresías',
+        esperado,
+        obtenido
+      );
+
+      expect(obtenido).toEqual(esperado);
 
     });
 

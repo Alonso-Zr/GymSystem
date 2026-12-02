@@ -41,7 +41,7 @@ describe('HU-001 - Registro de cliente (CP-01 a CP-11)', () => {
     await closeDb();
   });
 
-  it('CP-01: Registro con datos válidos crea la cuenta de cliente y permite iniciar sesión', async () => {
+  it('CP-01: Registro con datos válidos', async () => {
     const payload = buildPayload({ email: `Luis.Rojas_${uniqueSuffix()}@Example.com` });
 
     const res = track(await api.post('/api/auth/register').send(payload));
@@ -67,7 +67,7 @@ describe('HU-001 - Registro de cliente (CP-01 a CP-11)', () => {
     expect(login.body.user.id).toBe(res.body.user.id);
   });
 
-  it('CP-02: Campos obligatorios vacíos impiden el registro y señalan cada campo', async () => {
+  it('CP-02: Campos obligatorios vacíos', async () => {
     const res = await api.post('/api/auth/register').send({});
 
     expect(res.status).toBe(400);
@@ -90,7 +90,7 @@ describe('HU-001 - Registro de cliente (CP-01 a CP-11)', () => {
     expect(fields).not.toContain('phone');
   });
 
-  it('CP-03: Correo con formato incorrecto es rechazado', async () => {
+  it('CP-03: Correo con formato incorrecto', async () => {
     const res = await api
       .post('/api/auth/register')
       .send(buildPayload({ email: 'luis.rojasexample.com' }));
@@ -100,7 +100,7 @@ describe('HU-001 - Registro de cliente (CP-01 a CP-11)', () => {
     expect(res.body.error).toMatch(/correo/i);
   });
 
-  it('CP-04: Persona menor de edad no puede registrarse', async () => {
+  it('CP-04: Persona menor de edad', async () => {
     const res = await api
       .post('/api/auth/register')
       .send(buildPayload({ date_of_birth: '2014-03-10' }));
@@ -110,7 +110,7 @@ describe('HU-001 - Registro de cliente (CP-01 a CP-11)', () => {
     expect(res.body.error).toMatch(/mayor de edad/i);
   });
 
-  it('CP-05: Correo ya registrado no crea una segunda cuenta (409)', async () => {
+  it('CP-05: Correo ya registrado', async () => {
     const existing = await createTestClientUser();
     createdUserIds.push(existing.user.id);
 
@@ -123,7 +123,7 @@ describe('HU-001 - Registro de cliente (CP-01 a CP-11)', () => {
     expect(res.body.error).toMatch(/correo/i);
   });
 
-  it('CP-06: Número de documento ya registrado no crea la cuenta (409)', async () => {
+  it('CP-06: Documento ya registrado', async () => {
     const existing = await createTestClientUser();
     createdUserIds.push(existing.user.id);
 
@@ -135,7 +135,7 @@ describe('HU-001 - Registro de cliente (CP-01 a CP-11)', () => {
     expect(res.body.error).toMatch(/documento/i);
   });
 
-  it('CP-07: Contraseña con menos de 8 caracteres es rechazada', async () => {
+  it('CP-07: Contraseña corta', async () => {
     const res = await api
       .post('/api/auth/register')
       .send(buildPayload({ password: 'Gym2026' }));
@@ -145,7 +145,7 @@ describe('HU-001 - Registro de cliente (CP-01 a CP-11)', () => {
     expect(res.body.error).toMatch(/8 caracteres/);
   });
 
-  it('CP-08: No aceptar Términos y Política de Privacidad impide el registro', async () => {
+  it('CP-08: Términos no aceptados', async () => {
     const withFalse = await api
       .post('/api/auth/register')
       .send(buildPayload({ acceptTerms: false }));
@@ -159,7 +159,7 @@ describe('HU-001 - Registro de cliente (CP-01 a CP-11)', () => {
     expect(errorFields(missing)).toContain('acceptTerms');
   });
 
-  it('CP-09: Acepta Carné de Extranjería y Pasaporte con formato válido (RN-03)', async () => {
+  it('CP-09: Otros tipos de documento válidos', async () => {
     const carnet = track(
       await api.post('/api/auth/register').send(
         buildPayload({
@@ -185,7 +185,7 @@ describe('HU-001 - Registro de cliente (CP-01 a CP-11)', () => {
     expect(pasaporte.body.user.tipo_documento).toBe('pasaporte');
   });
 
-  it('CP-10: La cuenta siempre se crea con rol CLIENTE aunque se intente enviar otro rol', async () => {
+  it('CP-10: Rol forzado', async () => {
     const res = track(
       await api.post('/api/auth/register').send(buildPayload({ role: 'MANAGER', is_active: false }))
     );
@@ -195,13 +195,13 @@ describe('HU-001 - Registro de cliente (CP-01 a CP-11)', () => {
     expect(res.body.user.is_active).toBe(true);
   });
 
-  it('CP-11: Reglas de formato y validación del formulario (RN-02 a RN-07)', () => {
+  it('CP-11: Reglas de formato', () => {
     const base = buildPayload();
     const parse = (overrides) => registerSchema.safeParse({ ...base, ...overrides });
     const failsOn = (result, field) =>
       result.success === false && result.error.issues.some((i) => i.path.join('.') === field);
 
-    const invalidDocs = [
+    for (const [label, overrides] of [
       ['DNI con menos de 8 dígitos', { tipo_documento: 'dni', numero_documento: '1234567' }],
       ['DNI con letras', { tipo_documento: 'dni', numero_documento: '1234567A' }],
       ['DNI 00000000', { tipo_documento: 'dni', numero_documento: '00000000' }],
@@ -209,18 +209,16 @@ describe('HU-001 - Registro de cliente (CP-01 a CP-11)', () => {
       ['Carné con 13 dígitos', { tipo_documento: 'carnet_extranjeria', numero_documento: '1234567890123' }],
       ['Pasaporte con símbolos', { tipo_documento: 'pasaporte', numero_documento: 'AB-12345' }],
       ['Tipo de documento inexistente', { tipo_documento: 'licencia', numero_documento: '12345678' }],
-    ];
-    for (const [label, overrides] of invalidDocs) {
+    ]) {
       const result = parse(overrides);
       expect(result.success, label).toBe(false);
-      expect(
-        failsOn(result, 'numero_documento') || failsOn(result, 'tipo_documento'),
-        label
-      ).toBe(true);
+      const invalidDocument =
+        failsOn(result, 'numero_documento') || failsOn(result, 'tipo_documento');
+      expect(invalidDocument, label).toBe(true);
     }
 
     for (const phone of ['87654321', '9876543210', '887654321', '98765432a']) {
-      expect(failsOn(parse({ phone }), 'phone'), phone).toBe(true);
+      expect(failsOn(parse({ phone }), 'phone'), `Celular inválido: ${phone}`).toBe(true);
     }
 
     const { phone, ...withoutPhone } = base;
@@ -228,11 +226,12 @@ describe('HU-001 - Registro de cliente (CP-01 a CP-11)', () => {
     expect(registerSchema.safeParse(withoutPhone).success).toBe(true);
 
     for (const name of ['Luis123', 'Luis_', '']) {
-      expect(failsOn(parse({ first_name: name }), 'first_name'), name).toBe(true);
+      expect(failsOn(parse({ first_name: name }), 'first_name'), `Nombre inválido: "${name}"`).toBe(true);
     }
-    expect(parse({ first_name: 'María-José', last_name: "O'Brien Peña Güemes" }).success).toBe(true);
 
-    const invalidEmails = [
+    expect(parse({ first_name: "María-José", last_name: "O'Brien Peña Güemes" }).success).toBe(true);
+
+    for (const [label, email] of [
       ['sin arroba', 'luis.rojasexample.com'],
       ['con dos arrobas', 'luis@@example.com'],
       ['con espacios internos', 'luis rojas@example.com'],
@@ -240,22 +239,22 @@ describe('HU-001 - Registro de cliente (CP-01 a CP-11)', () => {
       ['con punto al inicio', '.luis@example.com'],
       ['sin dominio de nivel superior', 'luis@example'],
       ['dominio con un solo carácter final', 'luis@example.c'],
-    ];
-    for (const [label, email] of invalidEmails) {
-      expect(failsOn(parse({ email }), 'email'), label).toBe(true);
+    ]) {
+      expect(failsOn(parse({ email }), 'email'), `Correo inválido (${label})`).toBe(true);
     }
 
-    const normalized = parse({ email: "  Luis.O'Rojas+gym@Mail.Example.com " });
-    expect(normalized.success).toBe(true);
-    expect(normalized.data.email).toBe("luis.o'rojas+gym@mail.example.com");
+    const validEmail = parse({ email: "  Luis.O'Rojas+gym@Mail.Example.com " });
+    expect(validEmail.success).toBe(true);
+    expect(validEmail.data.email).toBe("luis.o'rojas+gym@mail.example.com");
 
     expect(failsOn(parse({ date_of_birth: '1995-02-30' }), 'date_of_birth')).toBe(true);
     expect(failsOn(parse({ date_of_birth: '1899-12-31' }), 'date_of_birth')).toBe(true);
     expect(failsOn(parse({ date_of_birth: '12/05/1995' }), 'date_of_birth')).toBe(true);
+
     expect(parse({ date_of_birth: '1996-02-29' }).success).toBe(true);
 
     vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(2026, 10, 29, 12, 0, 0)); // 29/11/2026
+    vi.setSystemTime(new Date(2026, 10, 29, 12, 0, 0));
     expect(isAdult('2008-11-29')).toBe(true);
     expect(isAdult('2008-11-30')).toBe(false);
     expect(isAdult('2008-12-01')).toBe(false);

@@ -67,6 +67,13 @@ jobs:
       - name: Instalar dependencias del backend
         run: npm ci
 
+      - name: Instalar frontend para las pruebas de navegador
+        working-directory: frontend
+        run: npm ci
+
+      - name: Instalar Chromium y dependencias de Playwright
+        run: npx --no-install playwright install --with-deps chromium
+
       - name: Levantar Supabase local (Postgres + Auth)
         run: |
           npx supabase stop --no-backup || true

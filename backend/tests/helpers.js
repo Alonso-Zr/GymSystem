@@ -1,5 +1,5 @@
-import { randomInt, randomUUID } from 'node:crypto';
 import 'dotenv/config';
+import { randomInt, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import app from '../src/app.js';
 import { pool } from '../src/db/index.js';
@@ -142,6 +142,50 @@ export const createStaff = async (tracker, { role = 'TRAINER', first_name = 'Ros
   const login = await api.post('/api/auth/login').send({ email: data.email, password: data.password });
   return { user: res.body.user, headers: bearer(login.body.access_token) };
 };
+
+async function getReceptionistAuth(trackUser) {
+  const email = 'recepcionista.hu014@example.com';
+  const password = 'TestPassword123!';
+
+  await cleanupUserByDocument('dni', '79001188');
+
+  const regRes = await api.post('/api/auth/register').send({
+    email,
+    password,
+    first_name: 'Carla',
+    last_name: 'Ríos Vega',
+    tipo_documento: 'dni',
+    numero_documento: '79001188',
+    phone: '987654388',
+    date_of_birth: '1997-04-10',
+    acceptTerms: true,
+  });
+
+  if (regRes.status === 201 && regRes.body.user) {
+    if (trackUser) trackUser(regRes.body.user);
+    await pool.query(
+      `UPDATE users SET role = 'RECEPTIONIST', is_active = true WHERE id = $1`,
+      [regRes.body.user.id]
+    );
+  }
+
+  const loginRes = await api.post('/api/auth/login').send({
+    email,
+    password,
+  });
+
+  if (loginRes.status !== 200 || !loginRes.body.access_token) {
+    throw new Error(
+      `No se pudo autenticar recepcionista de prueba: ${loginRes.status} ${JSON.stringify(loginRes.body)}`
+    );
+  }
+
+  return {
+    user: loginRes.body.user,
+    token: loginRes.body.access_token,
+    headers: { Authorization: `Bearer ${loginRes.body.access_token}` },
+  };
+}
 
 export const ensurePlan = async (tracker, nivelClases = 'todas') => {
   const { rows } = await pool.query(

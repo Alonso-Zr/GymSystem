@@ -41,14 +41,28 @@ describe('HU-004 - Recuperar contraseña (CP-01 a CP-10)', () => {
     await closeDb();
   });
 
-  it('CP-01: Solicitar recuperación con un correo registrado responde con un mensaje informativo (200)', async () => {
+  it('CP-01: Correo registrado', async () => {
     const res = await api.post('/api/auth/forgot-password').send({ email: user.email });
 
     expect(res.status).toBe(200);
     expect(res.body.message).toMatch(/recibirás un enlace/i);
+
+    const login = readFrontend('pages/Login.jsx');
+    const forgot = readFrontend('pages/ForgotPassword.jsx');
+    const authApi = readFrontend('api/authApi.js');
+    const paths = readFrontend('routes/paths.js');
+    expect(login).toContain('to={PATHS.FORGOT_PASSWORD}');
+    expect(login).toContain('¿Olvidaste tu contraseña?');
+    expect(paths).toContain("FORGOT_PASSWORD: '/forgot-password'");
+    expect(paths).toContain("RESET_PASSWORD: '/reset-password'");
+
+    const submit = forgot.slice(forgot.indexOf('const handleSubmit'));
+    expect(submit.indexOf('validateEmail(cleanEmail)')).toBeGreaterThan(-1);
+    expect(submit.indexOf('validateEmail(cleanEmail)')).toBeLessThan(submit.indexOf('authApi.forgotPassword'));
+    expect(authApi).toMatch(/forgotPassword[\s\S]*\/auth\/forgot-password/);
   });
 
-  it('CP-02: Con un correo no registrado se responde exactamente igual (no revela qué cuentas existen)', async () => {
+  it('CP-02: Correo no registrado', async () => {
     const spy = vi.spyOn(supabase.auth, 'resetPasswordForEmail').mockResolvedValue({ data: {}, error: null });
     try {
       const registered = await api.post('/api/auth/forgot-password').send({ email: user.email });
@@ -65,7 +79,7 @@ describe('HU-004 - Recuperar contraseña (CP-01 a CP-10)', () => {
     }
   });
 
-  it('CP-03: El correo se normaliza (mayúsculas y espacios exteriores) al solicitar la recuperación', async () => {
+  it('CP-03: Correo con otra capitalización', async () => {
     const spy = vi.spyOn(supabase.auth, 'resetPasswordForEmail').mockResolvedValue({ data: {}, error: null });
     try {
       const res = await api
@@ -81,14 +95,20 @@ describe('HU-004 - Recuperar contraseña (CP-01 a CP-10)', () => {
     }
   });
 
-  it('CP-04: Correo vacío, ausente o con formato inválido es rechazado (400)', async () => {
+  it('CP-04: Correo inválido', async () => {
     for (const body of [{}, { email: '' }, { email: 'no-es-correo' }, { email: 'a@b' }, { email: 'a b@c.com' }]) {
       const res = await api.post('/api/auth/forgot-password').send(body);
       expect(res.status, JSON.stringify(body)).toBe(400);
     }
+
+    const normalized = forgotPasswordSchema.safeParse({ email: '  Luis.Rojas@Example.COM ' });
+    expect(normalized.success).toBe(true);
+    expect(normalized.data.email).toBe('luis.rojas@example.com');
+    expect(forgotPasswordSchema.safeParse({ email: 'luis.rojasexample.com' }).success).toBe(false);
+    expect(forgotPasswordSchema.safeParse({}).success).toBe(false);
   });
 
-  it('CP-05: Con el enlace de recuperación el usuario define una nueva contraseña y la anterior deja de funcionar', async () => {
+  it('CP-05: Restablecer con el enlace', async () => {
     const newPassword = 'NuevaClaveSegura2026';
     const { session, verifyError } = await openRecoveryLink(user.email);
 
@@ -110,10 +130,22 @@ describe('HU-004 - Recuperar contraseña (CP-01 a CP-10)', () => {
     const withOld = await api.post('/api/auth/login').send({ email: user.email, password: user.password });
     expect(withOld.status).toBe(401);
 
+    const resetPage = readFrontend('pages/ResetPassword.jsx');
+    expect(resetPage).toContain("hashParams.get('access_token')");
+    expect(resetPage).toContain("searchParams.get('access_token')");
+    expect(resetPage).toContain("get('error_description')");
+    expect(resetPage).toContain('No se encontró un token de recuperación válido');
+
+    const submit = resetPage.slice(resetPage.indexOf('const handleSubmit'));
+    expect(submit).toContain('validatePassword(password)');
+    expect(submit).toContain('password !== confirmPassword');
+    expect(submit).toContain('Las contraseñas no coinciden');
+    expect(submit.indexOf('password !== confirmPassword')).toBeLessThan(submit.indexOf('authApi.resetPassword'));
+
     user.password = newPassword;
   });
 
-  it('CP-06: El enlace de recuperación es de un solo uso', async () => {
+  it('CP-06: Enlace de un solo uso', async () => {
     const { tokenHash, session } = await openRecoveryLink(user.email);
     expect(session?.access_token).toBeTruthy();
 
@@ -123,7 +155,7 @@ describe('HU-004 - Recuperar contraseña (CP-01 a CP-10)', () => {
     expect(secondUse.data?.session ?? null).toBeNull();
   });
 
-  it('CP-07: Una contraseña nueva de menos de 8 caracteres es rechazada y no se cambia (RN-04)', async () => {
+  it('CP-07: Contraseña nueva corta', async () => {
     const { session } = await openRecoveryLink(user.email);
 
     const res = await api
@@ -132,12 +164,15 @@ describe('HU-004 - Recuperar contraseña (CP-01 a CP-10)', () => {
       .send({ password: 'corta12' });
 
     expect(res.status).toBe(400);
+    expect(resetPasswordSchema.safeParse({ password: '1234567' }).success).toBe(false);
+    expect(resetPasswordSchema.safeParse({ password: '12345678' }).success).toBe(true);
+    expect(resetPasswordSchema.safeParse({}).success).toBe(false);
 
     const stillWorks = await api.post('/api/auth/login').send({ email: user.email, password: user.password });
     expect(stillWorks.status).toBe(200);
   });
 
-  it('CP-08: Restablecer sin enlace válido (sin token o con token falso) es rechazado (401)', async () => {
+  it('CP-08: Sin enlace válido', async () => {
     const noToken = await api.post('/api/auth/reset-password').send({ password: 'NuevaClaveSegura2026' });
     expect(noToken.status).toBe(401);
 
@@ -148,7 +183,7 @@ describe('HU-004 - Recuperar contraseña (CP-01 a CP-10)', () => {
     expect(fake.status).toBe(401);
   });
 
-  it('CP-09: Restablecer la contraseña solo afecta a la cuenta dueña del enlace', async () => {
+  it('CP-09: Alcance del cambio', async () => {
     const { session } = await openRecoveryLink(user.email);
     const newPassword = 'OtraClaveDistinta2026';
 
@@ -166,7 +201,7 @@ describe('HU-004 - Recuperar contraseña (CP-01 a CP-10)', () => {
     expect(otherStillWorks.body.user.id).toBe(bystander.user.id);
   });
 
-  it('CP-10: forgot-password no devuelve action_link en la respuesta cuando falla el envío del correo', async () => {
+  it('CP-10 : No exponer el enlace', async () => {
     const spy = vi.spyOn(supabase.auth, 'resetPasswordForEmail').mockResolvedValueOnce({
       data: {},
       error: { message: 'Email rate limit exceeded' },

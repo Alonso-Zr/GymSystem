@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { updateUserSchema, changeEmailSchema, changePasswordSchema } from '../../../src/schemas/user.schema.js';
-import { api, closeDb, createTestClientUser, deleteTestUser, getManagerAuth } from '../../helpers.js';
+import { api, closeDb, createTestClientUser, deleteTestUser } from '../../helpers.js';
 
 // La columna DATE llega como Date: se compara por día calendario local para no depender de la zona horaria
 const calendarDay = (value) => {
@@ -9,13 +9,11 @@ const calendarDay = (value) => {
   return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
 };
 
-describe('HU-003 - Consultar y actualizar datos personales (CP-01 a CP-13)', () => {
+describe('HU-003 - Consultar y actualizar datos personales (CP-01 a CP-14)', () => {
   let me;
   let other;
-  let manager;
 
   beforeAll(async () => {
-    manager = await getManagerAuth();
     me = await createTestClientUser();
     other = await createTestClientUser();
   });
@@ -71,6 +69,10 @@ describe('HU-003 - Consultar y actualizar datos personales (CP-01 a CP-13)', () 
   });
 
   it('CP-03: Se puede actualizar un solo campo sin alterar los demás', async () => {
+    const schemaResult = updateUserSchema.safeParse({ first_name: 'Ana', campo_inventado: 'x' });
+    expect(schemaResult.success).toBe(true);
+    expect(schemaResult.data).toEqual({ first_name: 'Ana' });
+
     const before = (await api.get(`/api/users/${me.user.id}`).set(me.headers)).body.user;
 
     const res = await api.patch(`/api/users/${me.user.id}`).set(me.headers).send({ phone: '955443322' });
@@ -110,6 +112,7 @@ describe('HU-003 - Consultar y actualizar datos personales (CP-01 a CP-13)', () 
 
     const after = (await api.get(`/api/users/${me.user.id}`).set(me.headers)).body.user;
     expect(after.first_name).toBe(before.first_name);
+    expect(after.last_name).toBe(before.last_name);
     expect(after.phone).toBe(before.phone);
     expect(calendarDay(after.date_of_birth)).toBe(calendarDay(before.date_of_birth));
   });
@@ -118,9 +121,10 @@ describe('HU-003 - Consultar y actualizar datos personales (CP-01 a CP-13)', () 
     const res = await api.patch(`/api/users/${me.user.id}`).set(me.headers).send({});
     expect(res.status).toBe(400);
     expect(res.body.error).toMatch(/al menos un campo/i);
+    expect(updateUserSchema.safeParse({}).success).toBe(false);
   });
 
-  it('CP-07: El cliente no puede cambiar su documento, rol ni estado (403)', async () => {
+  it('CP-07: El cliente no puede cambiar su documento, tipo, rol ni estado (403)', async () => {
     const forbiddenChanges = [
       { numero_documento: '71234567' },
       { tipo_documento: 'pasaporte' },
@@ -137,6 +141,7 @@ describe('HU-003 - Consultar y actualizar datos personales (CP-01 a CP-13)', () 
     const after = (await api.get(`/api/users/${me.user.id}`).set(me.headers)).body.user;
     expect(after.role).toBe('CLIENT');
     expect(after.is_active).toBe(true);
+    expect(after.tipo_documento).toBe(me.user.tipo_documento);
     expect(after.numero_documento).toBe(me.numero_documento);
   });
 
@@ -210,6 +215,8 @@ describe('HU-003 - Consultar y actualizar datos personales (CP-01 a CP-13)', () 
         .set(me.headers)
         .send({ current_password: me.password, new_password: 'corta1' });
       expect(tooShort.status).toBe(400);
+      expect(changePasswordSchema.safeParse({ new_password: '1234567' }).success).toBe(false);
+      expect(changePasswordSchema.safeParse({ new_password: '12345678' }).success).toBe(true);
 
       // La contraseña original sigue funcionando
       const stillWorks = await api.post('/api/auth/login').send({ email: me.email, password: me.password });
@@ -271,6 +278,10 @@ describe('HU-003 - Consultar y actualizar datos personales (CP-01 a CP-13)', () 
         .set(me.headers)
         .send({ email: `otro_${Date.now()}@gymtest.com`, current_password: 'ClaveIncorrecta1' });
       expect(wrongPassword.status).toBe(400);
+
+      const normalizedEmail = changeEmailSchema.safeParse({ email: '  Nuevo.Correo@Example.COM ' });
+      expect(normalizedEmail.success).toBe(true);
+      expect(normalizedEmail.data.email).toBe('nuevo.correo@example.com');
     });
   });
 });

@@ -16,12 +16,12 @@ const getBearerToken = (req) => {
 export const requireAuth = async (req, res, next) => {
   const token = getBearerToken(req);
   if (!token) {
-    return res.status(401).json({ error: 'No se proporcionó el token de autenticación' });
+    return res.status(401).json({ code: 'AUTH_REQUIRED', error: 'No se proporcionó el token de autenticación' });
   }
 
   const { data, error } = await supabase.auth.getUser(token);
   if (error || !data.user) {
-    return res.status(401).json({ error: 'Sesión inválida o expirada. Por favor, inicia sesión nuevamente.' });
+    return res.status(401).json({ code: 'AUTH_REQUIRED', error: 'Sesión inválida o expirada. Por favor, inicia sesión nuevamente.' });
   }
 
   const user = await findUserBySupabaseId(data.user.id);
