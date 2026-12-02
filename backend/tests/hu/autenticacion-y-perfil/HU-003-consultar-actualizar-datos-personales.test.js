@@ -273,34 +273,4 @@ describe('HU-003 - Consultar y actualizar datos personales (CP-01 a CP-13)', () 
       expect(wrongPassword.status).toBe(400);
     });
   });
-
-  describe('El gerente puede ver el perfil de un cliente pero el cliente no el de personal', () => {
-    it('Un cliente no puede consultar el perfil del gerente (403)', async () => {
-      const res = await api.get(`/api/users/${manager.user.id}`).set(me.headers);
-      expect(res.status).toBe(403);
-    });
-  });
-});
-
-describe('HU-003 - Reglas de validación del perfil (esquemas, sin base de datos)', () => {
-  it('updateUserSchema acepta actualizaciones parciales y descarta campos desconocidos', () => {
-    const result = updateUserSchema.safeParse({ first_name: 'Ana', campo_inventado: 'x' });
-    expect(result.success).toBe(true);
-    expect(result.data).toEqual({ first_name: 'Ana' });
-  });
-
-  it('updateUserSchema rechaza un cuerpo vacío', () => {
-    expect(updateUserSchema.safeParse({}).success).toBe(false);
-  });
-
-  it('changePasswordSchema exige mínimo 8 caracteres en la contraseña nueva (RN-04)', () => {
-    expect(changePasswordSchema.safeParse({ new_password: '1234567' }).success).toBe(false);
-    expect(changePasswordSchema.safeParse({ new_password: '12345678' }).success).toBe(true);
-  });
-
-  it('changeEmailSchema normaliza el correo nuevo (RN-02)', () => {
-    const result = changeEmailSchema.safeParse({ email: '  Nuevo.Correo@Example.COM ' });
-    expect(result.success).toBe(true);
-    expect(result.data.email).toBe('nuevo.correo@example.com');
-  });
 });

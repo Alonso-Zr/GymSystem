@@ -194,53 +194,39 @@ describe('HU-002 - Iniciar y cerrar sesión (CP-01 a CP-12)', () => {
   });
 });
 
-describe('HU-002 - CP-11: Cerrar sesión (comportamiento del frontend)', () => {
+describe('HU-002 - Frontend (CP-11 y CP-12)', () => {
   const authContext = readFrontend('context/AuthContext.jsx');
   const cookies = readFrontend('utils/cookies.js');
   const apiClient = readFrontend('api/client.js');
+  const protectedRoute = readFrontend('routes/ProtectedRoute.jsx');
+  const router = readFrontend('routes/AppRouter.jsx');
 
-  it('logout elimina el token compartido (cookie) y el usuario guardado en el navegador', () => {
+  it('CP-11: Cerrar sesión con dos pestañas abiertas limpia la sesión compartida', () => {
     const logoutBody = authContext.match(/const logout = \(\) => \{([\s\S]*?)\n  \};/)?.[1] ?? '';
 
     expect(logoutBody).toContain('removeTokenCookie()');
     expect(logoutBody).toContain("localStorage.removeItem('user')");
     expect(logoutBody).toContain('setUser(null)');
     expect(logoutBody).toContain('setToken(null)');
-  });
 
-  it('el token se guarda en una cookie (compartida entre pestañas) con vigencia limitada', () => {
     expect(cookies).toMatch(/Cookies\.set\(TOKEN_KEY, token, \{[^}]*expires: 7[^}]*\}/);
     expect(cookies).toContain("sameSite: 'lax'");
     expect(cookies).toContain('Cookies.remove(TOKEN_KEY)');
-  });
 
-  it('cada petición lee el token vigente de la cookie, no una copia en memoria', () => {
     expect(apiClient).toContain('const token = getTokenCookie();');
     expect(apiClient).toContain('Authorization: `Bearer ${token}`');
-  });
 
-  it('al cargar la aplicación se valida la sesión con /auth/me y se limpia si es inválida', () => {
     expect(authContext).toContain('authApi.getMe()');
     const catchBlock = authContext.match(/\} catch \{([\s\S]*?)\} finally/)?.[1] ?? '';
     expect(catchBlock).toContain('removeTokenCookie()');
     expect(catchBlock).toContain("localStorage.removeItem('user')");
   });
-});
 
-describe('HU-002 - CP-12: Protección de pantallas por sesión y rol (frontend)', () => {
-  const protectedRoute = readFrontend('routes/ProtectedRoute.jsx');
-  const router = readFrontend('routes/AppRouter.jsx');
-
-  it('sin sesión se redirige a Iniciar sesión', () => {
+  it('CP-12: Protección de pantallas por sesión y rol (frontend)', () => {
     expect(protectedRoute).toMatch(/if \(!token \|\| !user\)[\s\S]*Navigate to=\{PATHS\.LOGIN\}/);
-  });
-
-  it('con un rol no permitido se muestra "Acceso restringido"', () => {
     expect(protectedRoute).toContain('allowedRoles.includes(user.role)');
     expect(protectedRoute).toContain('Acceso restringido');
-  });
 
-  it('las pantallas de login, registro y recuperación son públicas', () => {
     const publicBlock = router.split('{/* Perfil de usuario')[0];
     for (const route of ['LOGIN', 'REGISTER', 'FORGOT_PASSWORD', 'RESET_PASSWORD']) {
       expect(publicBlock).toContain(`PATHS.${route}`);

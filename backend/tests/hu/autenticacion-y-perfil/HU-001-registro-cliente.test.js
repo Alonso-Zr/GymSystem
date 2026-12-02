@@ -195,13 +195,13 @@ describe('HU-001 - Registro de cliente (CP-01 a CP-11)', () => {
     expect(res.body.user.is_active).toBe(true);
   });
 
-  describe('CP-11: Reglas de validación del formulario (RN-02 a RN-07)', () => {
+  it('CP-11: Reglas de formato y validación del formulario (RN-02 a RN-07)', () => {
     const base = buildPayload();
     const parse = (overrides) => registerSchema.safeParse({ ...base, ...overrides });
     const failsOn = (result, field) =>
       result.success === false && result.error.issues.some((i) => i.path.join('.') === field);
 
-    it.each([
+    const invalidDocs = [
       ['DNI con menos de 8 dígitos', { tipo_documento: 'dni', numero_documento: '1234567' }],
       ['DNI con letras', { tipo_documento: 'dni', numero_documento: '1234567A' }],
       ['DNI 00000000', { tipo_documento: 'dni', numero_documento: '00000000' }],
@@ -209,36 +209,30 @@ describe('HU-001 - Registro de cliente (CP-01 a CP-11)', () => {
       ['Carné con 13 dígitos', { tipo_documento: 'carnet_extranjeria', numero_documento: '1234567890123' }],
       ['Pasaporte con símbolos', { tipo_documento: 'pasaporte', numero_documento: 'AB-12345' }],
       ['Tipo de documento inexistente', { tipo_documento: 'licencia', numero_documento: '12345678' }],
-    ])('rechaza documento inválido: %s', (_label, overrides) => {
+    ];
+    for (const [label, overrides] of invalidDocs) {
       const result = parse(overrides);
-      expect(result.success).toBe(false);
+      expect(result.success, label).toBe(false);
       expect(
-        failsOn(result, 'numero_documento') || failsOn(result, 'tipo_documento')
+        failsOn(result, 'numero_documento') || failsOn(result, 'tipo_documento'),
+        label
       ).toBe(true);
-    });
+    }
 
-    it.each(['87654321', '9876543210', '887654321', '98765432a'])(
-      'rechaza celular inválido "%s" (9 dígitos y empieza con 9)',
-      (phone) => {
-        expect(failsOn(parse({ phone }), 'phone')).toBe(true);
-      }
-    );
+    for (const phone of ['87654321', '9876543210', '887654321', '98765432a']) {
+      expect(failsOn(parse({ phone }), 'phone'), phone).toBe(true);
+    }
 
-    it('acepta el registro sin celular (campo opcional)', () => {
-      const { phone, ...withoutPhone } = base;
-      expect(phone).toBeTruthy();
-      expect(registerSchema.safeParse(withoutPhone).success).toBe(true);
-    });
+    const { phone, ...withoutPhone } = base;
+    expect(phone).toBeTruthy();
+    expect(registerSchema.safeParse(withoutPhone).success).toBe(true);
 
-    it.each(['Luis123', 'Luis_', ''])('rechaza nombres con caracteres inválidos o vacíos: "%s"', (name) => {
-      expect(failsOn(parse({ first_name: name }), 'first_name')).toBe(true);
-    });
+    for (const name of ['Luis123', 'Luis_', '']) {
+      expect(failsOn(parse({ first_name: name }), 'first_name'), name).toBe(true);
+    }
+    expect(parse({ first_name: 'María-José', last_name: "O'Brien Peña Güemes" }).success).toBe(true);
 
-    it('acepta nombres con tildes, ñ, ü, guiones y apóstrofos', () => {
-      expect(parse({ first_name: "María-José", last_name: "O'Brien Peña Güemes" }).success).toBe(true);
-    });
-
-    it.each([
+    const invalidEmails = [
       ['sin arroba', 'luis.rojasexample.com'],
       ['con dos arrobas', 'luis@@example.com'],
       ['con espacios internos', 'luis rojas@example.com'],
@@ -246,36 +240,25 @@ describe('HU-001 - Registro de cliente (CP-01 a CP-11)', () => {
       ['con punto al inicio', '.luis@example.com'],
       ['sin dominio de nivel superior', 'luis@example'],
       ['dominio con un solo carácter final', 'luis@example.c'],
-    ])('rechaza correo %s', (_label, email) => {
-      expect(failsOn(parse({ email }), 'email')).toBe(true);
-    });
+    ];
+    for (const [label, email] of invalidEmails) {
+      expect(failsOn(parse({ email }), 'email'), label).toBe(true);
+    }
 
-    it('acepta correos válidos y los normaliza a minúsculas', () => {
-      const result = parse({ email: "  Luis.O'Rojas+gym@Mail.Example.com " });
-      expect(result.success).toBe(true);
-      expect(result.data.email).toBe("luis.o'rojas+gym@mail.example.com");
-    });
+    const normalized = parse({ email: "  Luis.O'Rojas+gym@Mail.Example.com " });
+    expect(normalized.success).toBe(true);
+    expect(normalized.data.email).toBe("luis.o'rojas+gym@mail.example.com");
 
-    it('rechaza fechas inexistentes en el calendario y anteriores a 1900', () => {
-      expect(failsOn(parse({ date_of_birth: '1995-02-30' }), 'date_of_birth')).toBe(true);
-      expect(failsOn(parse({ date_of_birth: '1899-12-31' }), 'date_of_birth')).toBe(true);
-      expect(failsOn(parse({ date_of_birth: '12/05/1995' }), 'date_of_birth')).toBe(true);
-    });
+    expect(failsOn(parse({ date_of_birth: '1995-02-30' }), 'date_of_birth')).toBe(true);
+    expect(failsOn(parse({ date_of_birth: '1899-12-31' }), 'date_of_birth')).toBe(true);
+    expect(failsOn(parse({ date_of_birth: '12/05/1995' }), 'date_of_birth')).toBe(true);
+    expect(parse({ date_of_birth: '1996-02-29' }).success).toBe(true);
 
-    it('acepta el 29 de febrero en año bisiesto', () => {
-      expect(parse({ date_of_birth: '1996-02-29' }).success).toBe(true);
-    });
-  });
-
-  describe('Límite de mayoría de edad (18 años cumplidos)', () => {
-    it('es adulto el mismo día que cumple 18 años y no lo es un día antes', () => {
-      vi.useFakeTimers({ toFake: ['Date'] });
-      vi.setSystemTime(new Date(2026, 10, 29, 12, 0, 0)); // 29/11/2026
-
-      expect(isAdult('2008-11-29')).toBe(true);
-      expect(isAdult('2008-11-30')).toBe(false);
-      expect(isAdult('2008-12-01')).toBe(false);
-      expect(isAdult('2008-11-28')).toBe(true);
-    });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 10, 29, 12, 0, 0)); // 29/11/2026
+    expect(isAdult('2008-11-29')).toBe(true);
+    expect(isAdult('2008-11-30')).toBe(false);
+    expect(isAdult('2008-12-01')).toBe(false);
+    expect(isAdult('2008-11-28')).toBe(true);
   });
 });
