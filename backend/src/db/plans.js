@@ -31,6 +31,18 @@ export const findPlanById = async (id) => {
   return rows[0] ?? null;
 };
 
+export const findPlanByNameInsensitive = async (name, excludeId = null) => {
+  const params = [String(name).trim()];
+  let sql = `SELECT ${COLUMNS} FROM plans WHERE LOWER(TRIM(name)) = LOWER($1)`;
+  if (excludeId) {
+    params.push(excludeId);
+    sql += ' AND id <> $2';
+  }
+  sql += ' LIMIT 1';
+  const { rows } = await pool.query(sql, params);
+  return rows[0] ?? null;
+};
+
 export const insertPlan = async ({ id, name, description, price, duration_days, nivel_clases, is_active }) => {
   const { rows } = await pool.query(
     `INSERT INTO plans (id, name, description, price, duration_days, nivel_clases, is_active)

@@ -1,26 +1,28 @@
 import { z } from 'zod';
 
 const planFields = z.object({
-  name: z.string({ required_error: 'El nombre del plan es obligatorio' })
+  name: z.string({ error: 'El nombre del plan es obligatorio' })
     .trim()
     .min(1, 'El nombre del plan es obligatorio')
-    .max(255, 'El nombre no puede exceder 255 caracteres'),
-  description: z.string({ required_error: 'La descripción del plan es obligatoria' })
+    .min(10, 'El nombre del plan debe tener al menos 10 caracteres')
+    .max(70, 'El nombre no puede exceder 70 caracteres'),
+  description: z.string({ error: 'La descripción del plan es obligatoria' })
     .trim()
     .min(1, 'La descripción del plan es obligatoria')
-    .max(1000, 'La descripción no puede exceder 1000 caracteres'),
-  price: z.number({ required_error: 'El precio es obligatorio', invalid_type_error: 'El precio debe ser un número' })
+    .min(10, 'La descripción del plan debe tener al menos 10 caracteres')
+    .max(250, 'La descripción no puede exceder 250 caracteres'),
+  price: z.number({ error: 'El precio es obligatorio y debe ser un número' })
     .int('El precio debe ser un número entero sin decimales')
-    .min(6, 'El precio mínimo del plan es S/ 6.00')
-    .max(99999999, 'El precio excede el límite permitido'),
-  duration_days: z.number({ required_error: 'La duración en días es obligatoria', invalid_type_error: 'La duración debe ser un número entero' })
+    .min(10, 'El precio mínimo del plan es S/ 10.00')
+    .max(2000, 'El precio máximo del plan es S/ 2000.00'),
+  duration_days: z.number({ error: 'La duración en días es obligatoria y debe ser un número entero' })
     .int('La duración en días debe ser un número entero')
-    .positive('La duración debe ser mayor a 0 días')
-    .max(3650, 'La duración no puede exceder 3650 días'),
+    .min(7, 'La duración mínima es de 7 días')
+    .max(365, 'La duración no puede exceder 365 días'),
   nivel_clases: z.enum(['ninguna', 'basicas', 'todas'], {
-    errorMap: () => ({ message: 'El nivel de clases debe ser ninguna, basicas o todas' }),
+    error: 'El nivel de clases debe ser ninguna, basicas o todas',
   }).optional(),
-  is_active: z.boolean({ invalid_type_error: 'El estado debe ser verdadero o falso' }).optional(),
+  is_active: z.boolean({ error: 'El estado debe ser verdadero o falso' }).optional(),
 });
 
 export const createPlanSchema = planFields;

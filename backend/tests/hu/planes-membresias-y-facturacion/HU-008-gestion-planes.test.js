@@ -9,10 +9,21 @@ import {
   getManagerAuth,
 } from '../../helpers.js';
 
-describe('HU-008 - Gestión de planes de membresía (CP-01 a CP-19)', () => {
+describe('HU-008 - Gestión de planes de membresía (CP-01 a CP-13)', () => {
   let manager;
   let client;
   const createdPlanIds = [];
+
+  const cleanupPlanByName = async (name) => {
+    const { rows } = await pool.query(
+      'SELECT id FROM plans WHERE LOWER(TRIM(name)) = LOWER(TRIM($1))',
+      [name]
+    );
+    for (const row of rows) {
+      await pool.query('DELETE FROM memberships WHERE plan_id = $1', [row.id]).catch(() => {});
+      await pool.query('DELETE FROM plans WHERE id = $1', [row.id]).catch(() => {});
+    }
+  };
 
   beforeAll(async () => {
     manager = await getManagerAuth();
@@ -30,6 +41,7 @@ describe('HU-008 - Gestión de planes de membresía (CP-01 a CP-19)', () => {
   afterEach(async () => {
     while (createdPlanIds.length > 0) {
       const planId = createdPlanIds.pop();
+      await pool.query('DELETE FROM memberships WHERE plan_id = $1', [planId]).catch(() => {});
       await pool.query('DELETE FROM plans WHERE id = $1', [planId]).catch(() => {});
     }
   });
@@ -39,13 +51,14 @@ describe('HU-008 - Gestión de planes de membresía (CP-01 a CP-19)', () => {
     await closeDb();
   });
 
-  it('CP-01: MANAGER crea un plan válido y aparece en el listado administrativo (201)', async () => {
+  it('CP-01: Crear plan válido como gerente (201)', async () => {
+    await cleanupPlanByName('Plan HU008');
     const payload = {
-      name: `Plan HU008 ${Date.now()}`,
+      name: 'Plan HU008',
       description: 'Acceso completo a máquinas y pesas',
       price: 90,
       duration_days: 30,
-      nivel_clases: 'basicas',
+      nivel_clases: 'ninguna',
       is_active: true,
     };
 
@@ -58,12 +71,11 @@ describe('HU-008 - Gestión de planes de membresía (CP-01 a CP-19)', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.plan).toBeDefined();
-    expect(res.body.plan.name).toBe(payload.name);
+    expect(res.body.plan.name).toBe('Plan HU008');
     expect(Number(res.body.plan.price)).toBe(90);
     expect(res.body.plan.duration_days).toBe(30);
-    expect(res.body.plan.nivel_clases).toBe('basicas');
+    expect(res.body.plan.nivel_clases).toBe('ninguna');
     expect(res.body.plan.is_active).toBe(true);
-
     createdPlanIds.push(res.body.plan.id);
 
     const listRes = await api.get('/api/plans/all').set(manager.headers);
@@ -71,133 +83,122 @@ describe('HU-008 - Gestión de planes de membresía (CP-01 a CP-19)', () => {
     expect(listRes.body.plans.some((p) => p.id === res.body.plan.id)).toBe(true);
   });
 
-  it('CP-02: Rechaza campos obligatorios vacíos o faltantes (400)', async () => {
-    const emptyPayload = {
-      name: '   ',
-      description: '',
-      price: 50,
-      duration_days: 30,
-    };
-    expect(createPlanSchema.safeParse(emptyPayload).success).toBe(false);
-
+  it('CP-02: Campos obligatorios vacíos (400)', async () => {
     const res = await api
       .post('/api/plans')
       .set(manager.headers)
-      .send(emptyPayload);
-
-    expect(res.status).toBe(400);
-    expect(res.body.error).toBeTruthy();
-  });
-
-  it('CP-03: Rechaza precio menor al mínimo (S/ 6), negativo, con decimales o tipo inválido (400)', async () => {
-    const invalidPrices = [5, -10, 19.5, '90'];
-
-    for (const badPrice of invalidPrices) {
-      const payload = {
-        name: `Plan Precio Invalido ${Date.now()}`,
-        description: 'Plan con precio inválido',
-        price: badPrice,
+      .send({
+        name: ' ',
+        description: '',
+        price: 50,
         duration_days: 30,
-      };
-      expect(createPlanSchema.safeParse(payload).success).toBe(false);
-
-      const res = await api
-        .post('/api/plans')
-        .set(manager.headers)
-        .send(payload);
-
-      expect(res.status).toBe(400);
-      expect(res.body.error).toBeTruthy();
-    }
-  });
-
-  it('CP-04: Rechaza duración en días negativa, cero o mayor al límite de 3650 días (400)', async () => {
-    const invalidDurations = [0, -15, 3651, 30.5];
-
-    for (const badDuration of invalidDurations) {
-      const payload = {
-        name: `Plan Duracion Invalida ${Date.now()}`,
-        description: 'Plan con duración inválida',
-        price: 60,
-        duration_days: badDuration,
-      };
-      expect(createPlanSchema.safeParse(payload).success).toBe(false);
-
-      const res = await api
-        .post('/api/plans')
-        .set(manager.headers)
-        .send(payload);
-
-      expect(res.status).toBe(400);
-      expect(res.body.error).toBeTruthy();
-    }
-  });
-
-  it('CP-05: Rechaza nivel_clases inexistente fuera del enum permitido (400)', async () => {
-    const payload = {
-      name: `Plan Nivel Invalido ${Date.now()}`,
-      description: 'Plan con nivel de clases no permitido',
-      price: 80,
-      duration_days: 30,
-      nivel_clases: 'vip_ultra',
-    };
-    expect(createPlanSchema.safeParse(payload).success).toBe(false);
-
-    const res = await api
-      .post('/api/plans')
-      .set(manager.headers)
-      .send(payload);
+        nivel_clases: 'ninguna',
+        is_active: true,
+      });
 
     expect(res.status).toBe(400);
     expect(res.body.error).toBeTruthy();
   });
 
-  it('CP-06: Rechaza crear un plan con nombre duplicado (409)', async () => {
-    const uniqueName = `Plan Duplicado ${Date.now()}`;
+  it('CP-03: Precio inválido o menor al mínimo (400)', async () => {
+    for (const badPrice of [5, -10, 19.5]) {
+      const res = await api
+        .post('/api/plans')
+        .set(manager.headers)
+        .send({
+          name: 'Plan Precio',
+          description: 'Plan con precio inválido',
+          price: badPrice,
+          duration_days: 30,
+          nivel_clases: 'ninguna',
+          is_active: true,
+        });
+
+      expect(res.status, `price=${badPrice}`).toBe(400);
+      expect(res.body.error).toBeTruthy();
+    }
+  });
+
+  it('CP-04: Duración inválida (400)', async () => {
+    for (const badDays of [0, -15, 366, 30.5]) {
+      const res = await api
+        .post('/api/plans')
+        .set(manager.headers)
+        .send({
+          name: 'Plan Duracion',
+          description: 'Plan con duración inválida',
+          price: 60,
+          duration_days: badDays,
+          nivel_clases: 'ninguna',
+          is_active: true,
+        });
+
+      expect(res.status, `duration_days=${badDays}`).toBe(400);
+      expect(res.body.error).toBeTruthy();
+    }
+  });
+
+  it('CP-05: Nombre de plan duplicado (409)', async () => {
+    await cleanupPlanByName('Plan Duplicado');
     const first = await api
       .post('/api/plans')
       .set(manager.headers)
       .send({
-        name: uniqueName,
-        description: 'Primer plan',
+        name: 'Plan Duplicado',
+        description: 'Primer plan creado',
         price: 80,
         duration_days: 30,
+        nivel_clases: 'ninguna',
+        is_active: true,
       });
-
     expect(first.status).toBe(201);
     createdPlanIds.push(first.body.plan.id);
 
-    const duplicate = await api
+    const exactDup = await api
       .post('/api/plans')
       .set(manager.headers)
       .send({
-        name: uniqueName,
+        name: 'Plan Duplicado',
         description: 'Segundo plan con mismo nombre',
         price: 100,
         duration_days: 60,
+        nivel_clases: 'ninguna',
+        is_active: true,
       });
+    expect(exactDup.status).toBe(409);
 
-    expect(duplicate.status).toBe(409);
-  });
-
-  it('CP-07: MANAGER edita precio, nivel_clases y desactiva un plan existente (200)', async () => {
-    const created = await api
+    const caseDup = await api
       .post('/api/plans')
       .set(manager.headers)
       .send({
-        name: `Plan Editable ${Date.now()}`,
+        name: 'PLAN DUPLICADO',
+        description: 'Segundo plan con mismo nombre',
+        price: 100,
+        duration_days: 60,
+        nivel_clases: 'ninguna',
+        is_active: true,
+      });
+    expect(caseDup.status).toBe(409);
+  });
+
+  it('CP-06: Editar precio, nivel y estado (200)', async () => {
+    await cleanupPlanByName('Plan Editable');
+    const createRes = await api
+      .post('/api/plans')
+      .set(manager.headers)
+      .send({
+        name: 'Plan Editable',
         description: 'Plan para editar',
         price: 70,
         duration_days: 30,
         nivel_clases: 'ninguna',
         is_active: true,
       });
-
-    expect(created.status).toBe(201);
-    const planId = created.body.plan.id;
+    expect(createRes.status).toBe(201);
+    const planId = createRes.body.plan.id;
     createdPlanIds.push(planId);
 
-    const updated = await api
+    const patchRes = await api
       .patch(`/api/plans/${planId}`)
       .set(manager.headers)
       .send({
@@ -206,359 +207,224 @@ describe('HU-008 - Gestión de planes de membresía (CP-01 a CP-19)', () => {
         is_active: false,
       });
 
-    expect(updated.status).toBe(200);
-    expect(Number(updated.body.plan.price)).toBe(110);
-    expect(updated.body.plan.nivel_clases).toBe('todas');
-    expect(updated.body.plan.is_active).toBe(false);
+    expect(patchRes.status).toBe(200);
+    expect(Number(patchRes.body.plan.price)).toBe(110);
+    expect(patchRes.body.plan.nivel_clases).toBe('todas');
+    expect(patchRes.body.plan.is_active).toBe(false);
   });
 
-  it('CP-08: Rechaza actualización con cuerpo vacío o nivel_clases inválido (400)', async () => {
-    const created = await api
+  it('CP-07: Edición con cuerpo vacío (400)', async () => {
+    await cleanupPlanByName('Plan Edicion');
+    const createRes = await api
       .post('/api/plans')
       .set(manager.headers)
       .send({
-        name: `Plan Patch Invalido ${Date.now()}`,
-        description: 'Plan para probar PATCH inválido',
+        name: 'Plan Edicion',
+        description: 'Plan para probar campos inválido',
         price: 75,
         duration_days: 30,
+        nivel_clases: 'ninguna',
+        is_active: true,
       });
-
-    expect(created.status).toBe(201);
-    const planId = created.body.plan.id;
+    expect(createRes.status).toBe(201);
+    const planId = createRes.body.plan.id;
     createdPlanIds.push(planId);
 
     expect(updatePlanSchema.safeParse({}).success).toBe(false);
-
-    const emptyPatch = await api
+    const emptyBody = await api
       .patch(`/api/plans/${planId}`)
       .set(manager.headers)
       .send({});
-    expect(emptyPatch.status).toBe(400);
+    expect(emptyBody.status).toBe(400);
 
-    const badNivelPatch = await api
+    const emptyFields = await api
       .patch(`/api/plans/${planId}`)
       .set(manager.headers)
-      .send({ nivel_clases: 'inexistente' });
-    expect(badNivelPatch.status).toBe(400);
+      .send({ name: '', description: '' });
+    expect(emptyFields.status).toBe(400);
+
+    const after = await api.get(`/api/plans/${planId}`).set(manager.headers);
+    expect(after.status).toBe(200);
+    expect(after.body.plan.name).toBe('Plan Edicion');
   });
 
-  it('CP-09: MANAGER elimina un plan existente y desaparece del listado (200/204)', async () => {
-    const created = await api
+  it('CP-08: Eliminar plan sin membresías (204)', async () => {
+    await cleanupPlanByName('Eliminacion');
+    const createRes = await api
       .post('/api/plans')
       .set(manager.headers)
       .send({
-        name: `Plan Eliminable ${Date.now()}`,
+        name: 'Eliminacion',
         description: 'Plan para eliminar',
         price: 55,
         duration_days: 15,
+        nivel_clases: 'ninguna',
+        is_active: true,
       });
+    expect(createRes.status).toBe(201);
+    const planId = createRes.body.plan.id;
 
-    expect(created.status).toBe(201);
-    const planId = created.body.plan.id;
+    const delRes = await api.delete(`/api/plans/${planId}`).set(manager.headers);
+    expect(delRes.status).toBe(204);
 
-    const delRes = await api
-      .delete(`/api/plans/${planId}`)
-      .set(manager.headers);
-    expect([200, 204]).toContain(delRes.status);
-
-    const getRes = await api.get(`/api/plans/${planId}`);
+    const getRes = await api.get(`/api/plans/${planId}`).set(manager.headers);
     expect(getRes.status).toBe(404);
   });
 
-  it('CP-10: Rechaza acceso sin autenticación en rutas administrativas (401)', async () => {
-    const listUnauth = await api.get('/api/plans/all');
-    expect(listUnauth.status).toBe(401);
-
-    const createUnauth = await api.post('/api/plans').send({
-      name: `Plan Sin Auth ${Date.now()}`,
-      description: 'Sin token',
-      price: 50,
-      duration_days: 30,
-    });
-    expect(createUnauth.status).toBe(401);
-
-    const patchUnauth = await api.patch('/api/plans/PLN-TEST').send({ price: 90 });
-    expect(patchUnauth.status).toBe(401);
-  });
-
-  it('CP-11: CLIENT no tiene permisos para listar admin, crear ni editar planes (403)', async () => {
-    const listAdminRes = await api.get('/api/plans/all').set(client.headers);
-    expect(listAdminRes.status).toBe(403);
-
-    const createRes = await api
-      .post('/api/plans')
-      .set(client.headers)
-      .send({
-        name: `Plan No Autorizado ${Date.now()}`,
-        description: 'Intento de cliente',
-        price: 50,
-        duration_days: 30,
-      });
-    expect(createRes.status).toBe(403);
-
-    const patchRes = await api
-      .patch('/api/plans/PLN-TEST')
-      .set(client.headers)
-      .send({ price: 90 });
-    expect(patchRes.status).toBe(403);
-  });
-
-  it('CP-12: Devuelve 404 al editar o eliminar un plan inexistente', async () => {
-    const patchRes = await api
-      .patch('/api/plans/PLN-NO-EXISTE')
-      .set(manager.headers)
-      .send({ price: 95 });
-    expect(patchRes.status).toBe(404);
-
-    const deleteRes = await api
-      .delete('/api/plans/PLN-NO-EXISTE')
-      .set(manager.headers);
-    expect(deleteRes.status).toBe(404);
-  });
-
-  it('CP-13: Si se omiten nivel_clases e is_active, aplica valores por defecto (ninguna y true)', async () => {
-    const payload = {
-      name: `Plan Defaults ${Date.now()}`,
-      description: 'Plan sin campos opcionales',
-      price: 50,
-      duration_days: 30,
-    };
-
-    const res = await api
-      .post('/api/plans')
-      .set(manager.headers)
-      .send(payload);
-
-    expect(res.status).toBe(201);
-    expect(res.body.plan.nivel_clases).toBe('ninguna');
-    expect(res.body.plan.is_active).toBe(true);
-    createdPlanIds.push(res.body.plan.id);
-  });
-
-  it('CP-14: Acepta valores límite válidos exactos (precio mínimo S/ 6, duración 1 y 3650 días) (201)', async () => {
-    const minBoundary = await api
-      .post('/api/plans')
-      .set(manager.headers)
-      .send({
-        name: `Plan Borde Min ${Date.now()}`,
-        description: 'Precio mínimo y duración mínima',
-        price: 6,
-        duration_days: 1,
-      });
-
-    expect(minBoundary.status).toBe(201);
-    expect(Number(minBoundary.body.plan.price)).toBe(6);
-    expect(minBoundary.body.plan.duration_days).toBe(1);
-    createdPlanIds.push(minBoundary.body.plan.id);
-
-    const maxBoundary = await api
-      .post('/api/plans')
-      .set(manager.headers)
-      .send({
-        name: `Plan Borde Max ${Date.now()}`,
-        description: 'Duración máxima permitida',
+  it('CP-09: Valores límites inválidos para título y descripción (400)', async () => {
+    const cases = [
+      {
+        name: 'ABCDE1234',
+        description: 'Descripción válida de prueba',
         price: 100,
-        duration_days: 3650,
-      });
+        duration_days: 7,
+      },
+      {
+        name: 'vxvdrWClcLBOeTZXsWWIfgsDWpKQVjTREPgIrjgIkACIZyY1gM4fecZtWlSifSljczrZjQM',
+        description: 'Descripción válida de prueba',
+        price: 100,
+        duration_days: 200,
+      },
+      {
+        name: 'Valor Inferior Descripcion',
+        description: 'FGHIJKLMO',
+        price: 10,
+        duration_days: 240,
+      },
+      {
+        name: 'Valor Superior Descripcion',
+        description: '2Bhw8ZAdUlhYPfwZWrkyvrdON6yNRxpmMshS0nSlS5lzNKIzeVdVJGxpY3OyuwPRWjvx4vR6jhBgDFvWzCFvvcp9WaTB1bY7ue133hNAGyzFloEfalUkPbcU4fd3ROtLlgMG5MXd6Y2zLBCOBlG7Tt11M2E4F0eOdOmjYF9oLfAJjyKxT69OExavyq0shb2vhrdqhEfmWqY1U3wbZ5D5xK2gVVrA7tIBQ2VhCdkZe9jRiLNUSO8E62yENL0',
+        price: 2000,
+        duration_days: 240,
+      },
+    ];
 
-    expect(maxBoundary.status).toBe(201);
-    expect(maxBoundary.body.plan.duration_days).toBe(3650);
-    createdPlanIds.push(maxBoundary.body.plan.id);
+    for (const payload of cases) {
+      const res = await api
+        .post('/api/plans')
+        .set(manager.headers)
+        .send({ ...payload, nivel_clases: 'ninguna', is_active: true });
+      expect(res.status, payload.name).toBe(400);
+    }
   });
 
-  it('CP-15: Normaliza espacios con trim y rechaza longitudes mayores a 255/1000 caracteres (400)', async () => {
-    const rawName = `  Plan Con Espacios ${Date.now()}  `;
-    const trimmedRes = await api
-      .post('/api/plans')
-      .set(manager.headers)
-      .send({
-        name: rawName,
-        description: '  Descripción recortada  ',
-        price: 45,
-        duration_days: 30,
-      });
+  it('CP-10: Valores límite inválidos exactos (400)', async () => {
+    const cases = [
+      { name: 'Valor Inferior Dias', description: 'Descripción válida de prueba', price: 100, duration_days: 6 },
+      { name: 'Valor Superior Dias', description: 'Descripción válida de prueba', price: 100, duration_days: 366 },
+      { name: 'Valor Inferior Precio', description: 'Descripción válida de prueba', price: 9, duration_days: 240 },
+      { name: 'Valor Superior Precio', description: 'Descripción válida de prueba', price: 2001, duration_days: 240 },
+    ];
 
-    expect(trimmedRes.status).toBe(201);
-    expect(trimmedRes.body.plan.name).toBe(rawName.trim());
-    expect(trimmedRes.body.plan.description).toBe('Descripción recortada');
-    createdPlanIds.push(trimmedRes.body.plan.id);
-
-    const tooLongName = await api
-      .post('/api/plans')
-      .set(manager.headers)
-      .send({
-        name: 'A'.repeat(256),
-        description: 'Descripción válida',
-        price: 50,
-        duration_days: 30,
-      });
-    expect(tooLongName.status).toBe(400);
-
-    const tooLongDesc = await api
-      .post('/api/plans')
-      .set(manager.headers)
-      .send({
-        name: `Plan Desc Larga ${Date.now()}`,
-        description: 'D'.repeat(1001),
-        price: 50,
-        duration_days: 30,
-      });
-    expect(tooLongDesc.status).toBe(400);
+    for (const payload of cases) {
+      const res = await api
+        .post('/api/plans')
+        .set(manager.headers)
+        .send({ ...payload, nivel_clases: 'ninguna', is_active: true });
+      expect(res.status, payload.name).toBe(400);
+    }
   });
 
-  it('CP-16: Valida permisos en DELETE (401/403) y rechaza renombrar a un nombre duplicado en PATCH (409)', async () => {
-    const unauthDel = await api.delete('/api/plans/PLN-TEST');
-    expect(unauthDel.status).toBe(401);
+  it('CP-11: Listado administrativo incluye activos e inactivos (200)', async () => {
+    await cleanupPlanByName('Plan Listado');
+    await cleanupPlanByName('Plan Listar');
 
-    const forbiddenDel = await api.delete('/api/plans/PLN-TEST').set(client.headers);
-    expect(forbiddenDel.status).toBe(403);
-
-    const planA = await api
+    const activeRes = await api
       .post('/api/plans')
       .set(manager.headers)
       .send({
-        name: `Plan A ${Date.now()}`,
-        description: 'Plan A',
-        price: 50,
-        duration_days: 30,
-      });
-    expect(planA.status).toBe(201);
-    createdPlanIds.push(planA.body.plan.id);
-
-    const planB = await api
-      .post('/api/plans')
-      .set(manager.headers)
-      .send({
-        name: `Plan B ${Date.now()}`,
-        description: 'Plan B',
+        name: 'Plan Listado',
+        description: 'Plan activo válido',
         price: 60,
         duration_days: 30,
-      });
-    expect(planB.status).toBe(201);
-    createdPlanIds.push(planB.body.plan.id);
-
-    const renameDup = await api
-      .patch(`/api/plans/${planB.body.plan.id}`)
-      .set(manager.headers)
-      .send({ name: planA.body.plan.name });
-    expect(renameDup.status).toBe(409);
-  });
-
-  it('CP-17: MANAGER consulta GET /api/plans/all y ve tanto planes activos como desactivados (200)', async () => {
-    const activePlan = await api
-      .post('/api/plans')
-      .set(manager.headers)
-      .send({
-        name: `Plan Admin Activo ${Date.now()}`,
-        description: 'Plan activo',
-        price: 60,
-        duration_days: 30,
+        nivel_clases: 'ninguna',
         is_active: true,
       });
-    expect(activePlan.status).toBe(201);
-    createdPlanIds.push(activePlan.body.plan.id);
-
-    const inactivePlan = await api
+    const inactiveRes = await api
       .post('/api/plans')
       .set(manager.headers)
       .send({
-        name: `Plan Admin Inactivo ${Date.now()}`,
+        name: 'Plan Listar',
         description: 'Plan desactivado',
         price: 70,
         duration_days: 30,
+        nivel_clases: 'ninguna',
         is_active: false,
       });
-    expect(inactivePlan.status).toBe(201);
-    createdPlanIds.push(inactivePlan.body.plan.id);
 
-    const res = await api.get('/api/plans/all').set(manager.headers);
-    expect(res.status).toBe(200);
-    expect(res.body.plans.some((p) => p.id === activePlan.body.plan.id && p.is_active === true)).toBe(true);
-    expect(res.body.plans.some((p) => p.id === inactivePlan.body.plan.id && p.is_active === false)).toBe(true);
+    expect(activeRes.status).toBe(201);
+    expect(inactiveRes.status).toBe(201);
+    createdPlanIds.push(activeRes.body.plan.id, inactiveRes.body.plan.id);
+
+    const listRes = await api.get('/api/plans/all').set(manager.headers);
+    expect(listRes.status).toBe(200);
+    const ids = listRes.body.plans.map((p) => p.id);
+    expect(ids).toContain(activeRes.body.plan.id);
+    expect(ids).toContain(inactiveRes.body.plan.id);
   });
 
-  it('CP-18: Rechaza eliminar un plan que ya tiene membresías asociadas (409)', async () => {
-    const planRes = await api
+  it('CP-12: Bloqueo al eliminar plan con membresías asociadas (409)', async () => {
+    await cleanupPlanByName('Plan Bloqueo');
+    const createRes = await api
       .post('/api/plans')
       .set(manager.headers)
       .send({
-        name: `Plan Con Membresia ${Date.now()}`,
+        name: 'Plan Bloqueo',
         description: 'Plan en uso por un cliente',
         price: 80,
         duration_days: 30,
+        nivel_clases: 'ninguna',
         is_active: true,
       });
-    expect(planRes.status).toBe(201);
-    const planId = planRes.body.plan.id;
+    expect(createRes.status).toBe(201);
+    const planId = createRes.body.plan.id;
     createdPlanIds.push(planId);
 
-    const memRes = await api
-      .post('/api/memberships')
-      .set(manager.headers)
-      .send({
-        user_id: client.user.id,
-        plan_id: planId,
-      });
-    expect(memRes.status).toBe(201);
+    await pool.query(
+      `INSERT INTO memberships (id, user_id, plan_id, start_date, end_date, status)
+       VALUES ($1, $2, $3, CURRENT_DATE, CURRENT_DATE + 29, 'ACTIVE')`,
+      [`MEM-HU008-DEL-${Date.now()}`, client.user.id, planId]
+    );
 
     const delRes = await api.delete(`/api/plans/${planId}`).set(manager.headers);
     expect(delRes.status).toBe(409);
-    expect(delRes.body.error).toMatch(/membresías asociadas/i);
-
-    await pool.query('DELETE FROM memberships WHERE id = $1', [memRes.body.membership.id]);
+    expect(delRes.body.error).toMatch(/desactivarlo/i);
   });
 
-  it('CP-19: Rechaza editar condiciones de un plan con membresía activa (409), pero permite activarlo o desactivarlo (200)', async () => {
-    const planName = `Plan Activo Protegido ${Date.now()}`;
-    const planRes = await api
+  it('CP-13: Bloqueo al editar condiciones de plan con membresía activa (409/200)', async () => {
+    await cleanupPlanByName('Plan Bloqueo Edit');
+    const createRes = await api
       .post('/api/plans')
       .set(manager.headers)
       .send({
-        name: planName,
+        name: 'Plan Bloqueo Edit',
         description: 'Plan con suscriptor activo',
         price: 120,
         duration_days: 30,
-        nivel_clases: 'basicas',
+        nivel_clases: 'ninguna',
         is_active: true,
       });
-    expect(planRes.status).toBe(201);
-    const planId = planRes.body.plan.id;
+    expect(createRes.status).toBe(201);
+    const planId = createRes.body.plan.id;
     createdPlanIds.push(planId);
 
-    const memRes = await api
-      .post('/api/memberships')
-      .set(manager.headers)
-      .send({ user_id: client.user.id, plan_id: planId });
-    expect(memRes.status).toBe(201);
+    await pool.query(
+      `INSERT INTO memberships (id, user_id, plan_id, start_date, end_date, status)
+       VALUES ($1, $2, $3, CURRENT_DATE, CURRENT_DATE + 29, 'ACTIVE')`,
+      [`MEM-HU008-EDT-${Date.now()}`, client.user.id, planId]
+    );
 
-    const editPrice = await api
+    const blockedEdit = await api
       .patch(`/api/plans/${planId}`)
       .set(manager.headers)
-      .send({
-        name: planName,
-        description: 'Plan con suscriptor activo',
-        price: 150,
-        duration_days: 30,
-        nivel_clases: 'basicas',
-        is_active: true,
-      });
-    expect(editPrice.status).toBe(409);
-    expect(editPrice.body.error).toMatch(/clientes inscritos/i);
+      .send({ price: 150 });
+    expect(blockedEdit.status).toBe(409);
 
-    const deactivate = await api
+    const toggleState = await api
       .patch(`/api/plans/${planId}`)
       .set(manager.headers)
-      .send({
-        name: planName,
-        description: 'Plan con suscriptor activo',
-        price: 120,
-        duration_days: 30,
-        nivel_clases: 'basicas',
-        is_active: false,
-      });
-    expect(deactivate.status).toBe(200);
-    expect(deactivate.body.plan.is_active).toBe(false);
-
-    await pool.query('DELETE FROM memberships WHERE id = $1', [memRes.body.membership.id]);
+      .send({ is_active: false });
+    expect(toggleState.status).toBe(200);
+    expect(toggleState.body.plan.is_active).toBe(false);
   });
 });

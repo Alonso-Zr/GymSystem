@@ -1,4 +1,12 @@
-import { listPlans, findPlanById, insertPlan, updatePlan, deletePlan, countActiveMembershipsByPlan } from '../db/plans.js';
+import {
+  listPlans,
+  findPlanById,
+  findPlanByNameInsensitive,
+  insertPlan,
+  updatePlan,
+  deletePlan,
+  countActiveMembershipsByPlan,
+} from '../db/plans.js';
 import { listCatalog } from '../db/classCatalog.js';
 import { newId } from '../lib/id.js';
 
@@ -27,6 +35,10 @@ export const getPlanById = async (req, res) => {
 
 export const create = async (req, res) => {
   try {
+    const duplicated = await findPlanByNameInsensitive(req.body.name);
+    if (duplicated) {
+      return res.status(409).json({ error: 'Ya existe un plan registrado con ese nombre' });
+    }
     const plan = await insertPlan({ id: newId('PLN'), ...req.body });
     res.status(201).json({ plan });
   } catch (err) {
@@ -56,6 +68,13 @@ export const update = async (req, res) => {
         return res.status(409).json({
           error: 'No se puede editar un plan que ya tiene clientes inscritos. Solo puedes activarlo o desactivarlo.',
         });
+      }
+    }
+
+    if (req.body.name !== undefined) {
+      const duplicated = await findPlanByNameInsensitive(req.body.name, existing.id);
+      if (duplicated) {
+        return res.status(409).json({ error: 'Ya existe un plan registrado con ese nombre' });
       }
     }
 
