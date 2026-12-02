@@ -11,7 +11,29 @@ const databaseHost = process.env.DATABASE_URL ? new URL(process.env.DATABASE_URL
 const localDatabase = ['localhost', '127.0.0.1', '[::1]'].includes(databaseHost);
 
 // Usa el SQL y las rutas reales. La autenticación es simulada y las filas se revierten.
-describe.skipIf(!localDatabase)('HU-024 - Consultar reservas del QR (API y PostgreSQL local)', () => {
+const scannerPath = '/escaner-qr';
+const trainer = { id: 'USR-carlos', role: 'TRAINER', first_name: 'Carlos', last_name: 'Ruiz' };
+const client = {
+  id: 'USR-juan', first_name: 'Juan', last_name: 'Pérez',
+  tipo_documento: 'dni', numero_documento: '40112233',
+};
+const yoga = {
+  id: 'CLS-yoga', nombre_clase: 'Yoga', sala: 'Sala 1',
+  hora_inicio: '18:00:00', hora_fin: '18:45:00',
+};
+const mobility = {
+  id: 'CLS-movilidad', nombre_clase: 'Movilidad', sala: 'Sala 2',
+  hora_inicio: '19:00:00', hora_fin: '19:45:00',
+};
+const membership = { plan_name: 'Plan Fitness', status: 'ACTIVE', end_date: '2026-12-15', nivel_clases: 'basicas' };
+const summary = { client, membership, today_enrolled_classes: [yoga] };
+const validCode = 'GYMSTARK_CLIENT:USR-juan';
+const activate = 'Activar cámara';
+const pause = 'Pausar cámara';
+
+// El navegador decodifica un QR real desde un vídeo controlado por la prueba.
+// Las respuestas de la API son simuladas para aislar la interacción de la cámara.
+describe('HU-024 - Escanear QR de verificación en clase', () => {
   let app;
   let pool;
   let supabase;
@@ -20,6 +42,7 @@ describe.skipIf(!localDatabase)('HU-024 - Consultar reservas del QR (API y Postg
   let frozenTime;
 
   beforeAll(async () => {
+    if (!localDatabase) throw new Error('HU-024 requiere PostgreSQL local.');
     ({ default: app } = await import('../../../src/app.js'));
     ({ pool } = await import('../../../src/db/index.js'));
     ({ supabase } = await import('../../../src/lib/supabaseClient.js'));
@@ -87,11 +110,7 @@ describe.skipIf(!localDatabase)('HU-024 - Consultar reservas del QR (API y Postg
     );
   }
 
-  it.each([
-    ['CP.01', 'Fitness vigente', 'basicas', '2026-12-15'],
-    ['CP.02', 'Fitness vencida', 'basicas', '2026-11-28'],
-    ['CP.03', 'Solo máquinas', 'ninguna', '2026-12-15'],
-  ])('%s - Consulta una membresía %s con reserva', async (_id, name, access, endDate) => {
+  async function verifyMembership(access, endDate) {
     const id = users.juan.id;
     await db.query(
       'INSERT INTO plans (id, name, price, duration_days, nivel_clases) VALUES ($1, $2, 60, 30, $3)',
@@ -105,11 +124,11 @@ describe.skipIf(!localDatabase)('HU-024 - Consultar reservas del QR (API y Postg
     const result = await lookup().expect(200);
     expect(result.body.client.id).toBe(id);
     expect(result.body.today_enrolled_classes.map(row => row.nombre_clase)).toEqual(['Yoga']);
-    if (name === 'Fitness vencida') expect(result.body.membership).toBeNull();
+    if (endDate === '2026-11-28') expect(result.body.membership).toBeNull();
     else expect(result.body.membership).toMatchObject({ nivel_clases: access, end_date: endDate, status: 'ACTIVE' });
-  });
+  }
 
-  it('CP.04 - Filtra las reservas por entrenador, fecha y estado y las ordena', async () => {
+  async function verifyReservationFilter() {
     await addReservation('Movilidad', { time: '19:00' });
     await addReservation('Yoga');
     await addReservation('Pilates', { trainer: 'ana', time: '17:00' });
@@ -117,13 +136,13 @@ describe.skipIf(!localDatabase)('HU-024 - Consultar reservas del QR (API y Postg
     await addReservation('Yoga mañana', { date: '2026-11-30' });
     const result = await lookup().expect(200);
     expect(result.body.today_enrolled_classes.map(row => row.nombre_clase)).toEqual(['Yoga', 'Movilidad']);
-  });
+  }
 
-  it('CP.05 - Devuelve una lista vacía cuando la única reserva es con otro entrenador', async () => {
+  async function verifyOtherTrainer() {
     await addReservation('Pilates', { trainer: 'ana' });
     const result = await lookup().expect(200);
     expect(result.body.today_enrolled_classes).toEqual([]);
-  });
+  }
 
   it('CP.06 - Usa el día de Lima cuando en UTC ya es el día siguiente', async () => {
     frozenTime = '2026-11-30T04:30:00Z';
@@ -133,19 +152,23 @@ describe.skipIf(!localDatabase)('HU-024 - Consultar reservas del QR (API y Postg
     expect(result.body.today_enrolled_classes.map(row => row.fecha_sesion)).toEqual(['2026-11-29']);
   });
 
-  it.each(['prueba-gymstark', 'HU24-eliminado'])('CP.07 - Rechaza un QR sin cliente asociado (%s)', async id => {
-    await lookup('carlos', id).expect(404);
-  });
+  async function verifyUnknownClient() {
+    for (const id of ['prueba-gymstark', 'HU24-eliminado']) {
+      await lookup('carlos', id).expect(404);
+    }
+  }
 
-  it.each(['juan', 'gerente', 'recepcion'])('CP.08 - Protege la consulta de %s', async role => {
-    await lookup(role).expect(403);
-  });
+  async function verifyApiRoles() {
+    for (const role of ['juan', 'gerente', 'recepcion']) {
+      await lookup(role).expect(403);
+    }
+  }
 
-  it('CP.09 - Protege la consulta cuando no hay sesión', async () => {
+  async function verifyApiSession() {
     await lookup(null).expect(401);
-  });
+  }
 
-  it('CP.13 - Conserva las reservas y los ingresos tras la consulta', async () => {
+  async function verifyNoAttendanceChange() {
     await addReservation('Yoga');
     const readRows = async () => {
       const visits = await db.query('SELECT * FROM attendances WHERE user_id = $1', [users.juan.id]);
@@ -155,41 +178,17 @@ describe.skipIf(!localDatabase)('HU-024 - Consultar reservas del QR (API y Postg
     const before = await readRows();
     await lookup().expect(200);
     expect(await readRows()).toEqual(before);
-  });
+  }
 
-  it('CP.14 - Devuelve la misma ficha por documento y por QR', async () => {
+  async function verifyDocumentLookup() {
     await addReservation('Yoga');
     const result = await lookup().expect(200);
     const byDocument = await request(app).get('/api/users/trainer-lookup/by-document')
       .query({ tipo_documento: 'dni', numero_documento: users.juan.id })
       .set('Authorization', 'Bearer carlos').expect(200);
     expect(byDocument.body).toEqual(result.body);
-  });
-});
+  }
 
-const scannerPath = '/escaner-qr';
-const trainer = { id: 'USR-carlos', role: 'TRAINER', first_name: 'Carlos', last_name: 'Ruiz' };
-const client = {
-  id: 'USR-juan', first_name: 'Juan', last_name: 'Pérez',
-  tipo_documento: 'dni', numero_documento: '40112233',
-};
-const yoga = {
-  id: 'CLS-yoga', nombre_clase: 'Yoga', sala: 'Sala 1',
-  hora_inicio: '18:00:00', hora_fin: '18:45:00',
-};
-const mobility = {
-  id: 'CLS-movilidad', nombre_clase: 'Movilidad', sala: 'Sala 2',
-  hora_inicio: '19:00:00', hora_fin: '19:45:00',
-};
-const membership = { plan_name: 'Plan Fitness', status: 'ACTIVE', end_date: '2026-12-15', nivel_clases: 'basicas' };
-const summary = { client, membership, today_enrolled_classes: [yoga] };
-const validCode = 'GYMSTARK_CLIENT:USR-juan';
-const activate = 'Activar cámara';
-const pause = 'Pausar cámara';
-
-// El navegador decodifica un QR real desde un vídeo controlado por la prueba.
-// Las respuestas de la API son simuladas para aislar la interacción de la cámara.
-describe('HU-024 - Escanear QR de verificación en clase (navegador)', () => {
   let browser;
   let server;
   let origin;
@@ -256,6 +255,12 @@ describe('HU-024 - Escanear QR de verificación en clase (navegador)', () => {
     await context?.close();
   });
 
+  async function resetScannerPage() {
+    await page.close();
+    await context.clearCookies();
+    page = await context.newPage();
+  }
+
   async function openScanner({ role = 'TRAINER', denied = false } = {}) {
     if (role) {
       account = { ...trainer, role };
@@ -306,6 +311,7 @@ describe('HU-024 - Escanear QR de verificación en clase (navegador)', () => {
   const lookupRequests = () => requests.filter(({ pathname }) => pathname.includes('trainer-lookup'));
 
   it('CP.01 - Muestra la ficha, la membresía vigente y la reserva de hoy', async () => {
+    await verifyMembership('basicas', '2026-12-15');
     await openScanner();
     await presentQr();
     for (const value of ['Juan Pérez', 'DNI: 40112233', 'Plan Fitness', '15/12/2026',
@@ -314,10 +320,21 @@ describe('HU-024 - Escanear QR de verificación en clase (navegador)', () => {
     }
   });
 
-  it.each([
-    ['CP.02', 'membresía vencida', null, 'Sin membresía activa'],
-    ['CP.03', 'plan Solo máquinas', { ...membership, nivel_clases: 'ninguna' }, 'Solo máquinas (Sin acceso a clases)'],
-  ])('%s - Informa %s aunque haya una reserva', async (_id, _scenario, plan, label) => {
+  it('CP.02 - Membresía vencida con reserva', async () => {
+    await verifyMembership('basicas', '2026-11-28');
+    const plan = null;
+    const label = 'Sin membresía activa';
+    lookupResult = { ...summary, membership: plan };
+    await openScanner();
+    await presentQr();
+    await visible(label);
+    await visible('Yoga');
+  });
+
+  it('CP.03 - Plan sin acceso a clases', async () => {
+    await verifyMembership('ninguna', '2026-12-15');
+    const plan = { ...membership, nivel_clases: 'ninguna' };
+    const label = 'Solo máquinas (Sin acceso a clases)';
     lookupResult = { ...summary, membership: plan };
     await openScanner();
     await presentQr();
@@ -326,6 +343,7 @@ describe('HU-024 - Escanear QR de verificación en clase (navegador)', () => {
   });
 
   it('CP.04 - Muestra varias reservas en una sola lectura', async () => {
+    await verifyReservationFilter();
     lookupResult = { ...summary, today_enrolled_classes: [yoga, mobility] };
     await openScanner();
     await presentQr();
@@ -336,14 +354,17 @@ describe('HU-024 - Escanear QR de verificación en clase (navegador)', () => {
   });
 
   it('CP.05 - Informa que no hay reservas para hoy con el entrenador', async () => {
+    await verifyOtherTrainer();
     lookupResult = { ...summary, today_enrolled_classes: [] };
     await openScanner();
     await presentQr();
     await visible('Sin reservas en tus clases programadas para hoy.');
   });
 
-  it.each(['prueba-gymstark', 'GYMSTARK_CLIENT:USR-eliminado'])(
-    'CP.07 - Rechaza %s y permite volver a escanear', async invalidCode => {
+  it('CP.07 - Rechaza QR no reconocidos y permite reintentar', async () => {
+    await verifyUnknownClient();
+    for (const invalidCode of ['prueba-gymstark', 'GYMSTARK_CLIENT:USR-eliminado']) {
+      await resetScannerPage();
       await openScanner();
       await presentQr(invalidCode);
       await visible('Cliente no encontrado');
@@ -351,16 +372,21 @@ describe('HU-024 - Escanear QR de verificación en clase (navegador)', () => {
       await page.getByRole('button', { name: activate }).click();
       await presentQr();
       await visible('Juan Pérez');
-    },
-  );
+    }
+  }, 45_000);
 
-  it.each(['CLIENT', 'RECEPTIONIST', 'MANAGER'])('CP.08 - Restringe el escáner a %s', async role => {
-    await openScanner({ role });
-    await page.getByRole('heading', { name: 'Acceso restringido' }).waitFor();
-    expect(await page.evaluate(() => window.hu024Camera.requests)).toBe(0);
-  });
+  it('CP.08 - Restringe el escáner a los roles no autorizados', async () => {
+    await verifyApiRoles();
+    for (const role of ['CLIENT', 'RECEPTIONIST', 'MANAGER']) {
+      await resetScannerPage();
+      await openScanner({ role });
+      await page.getByRole('heading', { name: 'Acceso restringido' }).waitFor();
+      expect(await page.evaluate(() => window.hu024Camera.requests)).toBe(0);
+    }
+  }, 45_000);
 
   it('CP.09 - Envía al visitante a iniciar sesión', async () => {
+    await verifyApiSession();
     await openScanner({ role: null });
     await page.waitForURL(origin + '/login');
     expect(await page.evaluate(() => window.hu024Camera.requests)).toBe(0);
@@ -378,17 +404,20 @@ describe('HU-024 - Escanear QR de verificación en clase (navegador)', () => {
     await visible('Juan Pérez');
   });
 
-  it.each(['Inicio', 'Cerrar sesión'])('CP.11 - Libera la cámara al salir mediante %s', async action => {
-    await openScanner();
-    await page.getByRole('button', { name: pause }).waitFor();
-    expect(await liveTracks()).toBeGreaterThan(0);
-    const option = action === 'Inicio'
-      ? page.getByRole('link', { name: action, exact: true })
-      : page.getByRole('button', { name: action, exact: true });
-    await option.click();
-    await page.waitForURL(origin + (action === 'Inicio' ? '/inicio' : '/login'));
-    await expect.poll(liveTracks).toBe(0);
-  });
+  it('CP.11 - Libera la cámara al cambiar de menú o cerrar sesión', async () => {
+    for (const action of ['Inicio', 'Cerrar sesión']) {
+      await resetScannerPage();
+      await openScanner();
+      await page.getByRole('button', { name: pause }).waitFor();
+      expect(await liveTracks()).toBeGreaterThan(0);
+      const option = action === 'Inicio'
+        ? page.getByRole('link', { name: action, exact: true })
+        : page.getByRole('button', { name: action, exact: true });
+      await option.click();
+      await page.waitForURL(origin + (action === 'Inicio' ? '/inicio' : '/login'));
+      await expect.poll(liveTracks).toBe(0);
+    }
+  }, 45_000);
 
   it('CP.12 - Informa que la cámara está bloqueada y ofrece la búsqueda', async () => {
     await openScanner({ denied: true });
@@ -398,6 +427,7 @@ describe('HU-024 - Escanear QR de verificación en clase (navegador)', () => {
   });
 
   it('CP.13 - Solo envía una consulta al leer el QR', async () => {
+    await verifyNoAttendanceChange();
     await openScanner();
     await presentQr();
     await visible('Juan Pérez');
@@ -406,6 +436,7 @@ describe('HU-024 - Escanear QR de verificación en clase (navegador)', () => {
   });
 
   it('CP.14 - Muestra la ficha al buscar por documento con cámara bloqueada', async () => {
+    await verifyDocumentLookup();
     await openScanner({ denied: true });
     await page.getByLabel('Tipo de documento').selectOption('dni');
     await page.getByPlaceholder('Número de identidad').fill('40112233');
